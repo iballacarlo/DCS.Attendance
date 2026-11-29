@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppLayout from '../../Layouts/AppLayout';
 import FacultyCombobox from '../../components/FacultyCombobox';
 import SemesterPicker from '../../components/SemesterPicker';
@@ -48,6 +48,12 @@ export default function Classes({ report, employees, subjects, sections, rooms =
         groups[key].push(row);
         return groups;
     }, {});
+    const absentFacultyGroups = [...(report.absent_faculty || []).reduce((groups, row) => {
+        const key = String(row.employee_id ?? row.faculty);
+        if (!groups.has(key)) groups.set(key, { employeeId: row.employee_id, faculty: row.faculty, sessions: [] });
+        groups.get(key).sessions.push(row);
+        return groups;
+    }, new Map()).values()];
     const download = async (kind) => {
         const popup = kind === 'print' ? openPdfPrintWindow() : null;
         if (kind === 'print' && !popup) { setError('Allow pop-ups for this site, then select Print again.'); return; }
@@ -93,13 +99,13 @@ export default function Classes({ report, employees, subjects, sections, rooms =
                 <label>Rows per page<select value={perPage} onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1); }}>{[10, 25, 50].map((n) => <option key={n}>{n}</option>)}</select></label>
                 {status && <button type="button" className="ui-control ui-action ui-secondary" onClick={() => { setStatus(''); setPage(1); }}>Clear status</button>}
             </div></div>
-            <div className="table-wrap"><table><thead><tr><th>Date</th><th>Faculty</th><th>Subject / Section</th><th>Room</th><th>Mode</th><th>Schedule</th><th>IN</th><th>OUT</th><th>Late (min)</th><th>Undertime (min)</th><th>Remark / Status</th></tr></thead><tbody>{details.rows.length ? Object.entries(groupedRows).map(([room, rows]) => <Fragment key={`room-${room}`}><tr className="report-room-group"><th colSpan={11}>{room} <small>· {rows.length} session{rows.length === 1 ? '' : 's'}</small></th></tr>{rows.map((r) => <tr key={r.key}><td>{formatDate(r.date)}</td><td>{r.faculty}</td><td>{r.subject || '—'} / {r.section || '—'}</td><td>{r.room || 'Not assigned'}</td><td>{r.class_mode || '—'}</td><td>{time12(r.scheduled_start)} – {time12(r.scheduled_end)}</td><td>{time12(r.time_in)}</td><td>{time12(r.time_out)}</td><td>{r.late_minutes ?? '—'}</td><td>{r.early_departure_minutes ?? '—'}</td><td><div className="session-status-list">{sessionIndicators(r).map((indicator) => <span className={`session-status is-${indicator.key}`} key={indicator.key}>{indicator.label}</span>)}</div>{r.school_attendance_warning && <small className="school-warning">No School IN</small>}{r.exclusion && <small>{r.exclusion}</small>}</td></tr>)}</Fragment>) : <tr><td colSpan={11}>No class sessions match this view.</td></tr>}</tbody></table></div>
+            {details.rows.length ? Object.entries(groupedRows).map(([room, rows]) => <div className="table-wrap report-room-table" key={`room-${room}`}><table><caption>{room} · {rows.length} session{rows.length === 1 ? '' : 's'}</caption><thead><tr><th>Date</th><th>Faculty</th><th>Subject / Section</th><th>Mode</th><th>Schedule</th><th>IN</th><th>OUT</th><th>Late (min)</th><th>Undertime (min)</th><th>Remark / Status</th></tr></thead><tbody>{rows.map((r) => <tr key={r.key}><td>{formatDate(r.date)}</td><td>{r.faculty}</td><td>{r.subject || '—'} / {r.section || '—'}</td><td>{r.class_mode || '—'}</td><td>{time12(r.scheduled_start)} – {time12(r.scheduled_end)}</td><td>{time12(r.time_in)}</td><td>{time12(r.time_out)}</td><td>{r.late_minutes ?? '—'}</td><td>{r.early_departure_minutes ?? '—'}</td><td><div className="session-status-list">{sessionIndicators(r).map((indicator) => <span className={`session-status is-${indicator.key}`} key={indicator.key}>{indicator.label}</span>)}</div>{r.school_attendance_warning && <small className="school-warning">No School IN</small>}{r.exclusion && <small>{r.exclusion}</small>}</td></tr>)}</tbody></table></div>) : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Faculty</th><th>Subject / Section</th><th>Room</th><th>Mode</th><th>Schedule</th><th>IN</th><th>OUT</th><th>Late (min)</th><th>Undertime (min)</th><th>Remark / Status</th></tr></thead><tbody><tr><td colSpan={11}>No class sessions match this view.</td></tr></tbody></table></div>}
             {details.pages > 1 && <nav className="session-pagination" aria-label="Session details pages"><button disabled={details.current === 1} onClick={() => setPage(details.current - 1)}>Previous</button>{pageNumbers.map((number) => <button key={number} aria-current={number === details.current ? 'page' : undefined} onClick={() => setPage(number)}>{number}</button>)}<button disabled={details.current === details.pages} onClick={() => setPage(details.current + 1)}>Next</button><span>Page {details.current} of {details.pages}</span></nav>}
             </div>
         </section>
         <section className="panel report-absent-panel">
-            <div className="panel-heading"><div><h2>Faculty not attending class</h2><p>Ended eligible sessions with no class IN/OUT record for this month.</p></div><strong>{report.absent_faculty?.length || 0}</strong></div>
-            <div className="table-wrap"><table><thead><tr><th>Date</th><th>Faculty</th><th>Subject</th><th>Section</th><th>Room</th><th>Scheduled time</th><th>Remark</th></tr></thead><tbody>{report.absent_faculty?.length ? report.absent_faculty.map((r) => <tr key={`absent-${r.key}`}><td>{formatDate(r.date)}</td><td>{r.faculty}</td><td>{r.subject || '—'}</td><td>{r.section || '—'}</td><td>{r.room || 'Not assigned'}</td><td>{time12(r.scheduled_start)} – {time12(r.scheduled_end)}</td><td><span className="session-status is-missed">Absent</span></td></tr>) : <tr><td colSpan={7}>No absent faculty in this monthly report.</td></tr>}</tbody></table></div>
+            <div className="panel-heading"><div><h2>Faculty not attending class</h2><p>Ended eligible sessions with no class IN/OUT record. Expand a faculty member to see the missed sessions.</p></div><strong>{absentFacultyGroups.length} faculty</strong></div>
+            <div className="table-wrap"><table><thead><tr><th>Faculty</th><th>Missed classes</th><th>Session details</th></tr></thead><tbody>{absentFacultyGroups.length ? absentFacultyGroups.map((group) => <tr key={`absent-${group.employeeId ?? group.faculty}`}><td>{group.faculty}</td><td>{group.sessions.length}</td><td><details className="absent-session-details"><summary>View sessions</summary><ul>{group.sessions.map((r) => <li key={r.key}>{formatDate(r.date)} · {r.subject || '—'} / {r.section || '—'} · {r.room || 'Not assigned'} · {time12(r.scheduled_start)}–{time12(r.scheduled_end)}</li>)}</ul></details></td></tr>) : <tr><td colSpan={3}>No absent faculty in this monthly report.</td></tr>}</tbody></table></div>
         </section>
         </div>
     </AppLayout>;
