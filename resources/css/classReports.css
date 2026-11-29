@@ -100,16 +100,6 @@
 #workspace .class-report-page .report-popover-body > label { display: grid; flex: none; width: 100%; min-width: 0; gap: 6px; margin: 0; }
 #workspace .report-popover-body :is(input, select, button) { width: 100%; min-width: 0; min-height: 44px; }
 #workspace .report-export-menu .report-popover-body { width: 190px; gap: 8px; }
-#workspace .report-room-group th { background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-paper)); color: var(--ui-ink); text-align: left; font-size: 13px; letter-spacing: .02em; }
-#workspace .report-room-group small { color: var(--ui-muted); font-weight: 500; }
-#workspace .report-room-table + .report-room-table { margin-top: 14px; }
-#workspace .report-room-table caption { padding: 12px 14px; background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-paper)); color: var(--ui-ink); text-align: left; font-weight: 700; }
-#workspace .absent-session-details summary { color: var(--ui-green); cursor: pointer; font-weight: 650; }
-#workspace .absent-session-details ul { display: grid; gap: 5px; margin: 8px 0 0; padding-left: 18px; color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
-#workspace .report-absent-panel .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-#workspace .report-absent-panel .panel-heading h2 { margin: 0; }
-#workspace .report-absent-panel .panel-heading p { margin: 5px 0 0; color: var(--ui-muted); }
-#workspace .report-absent-panel .panel-heading > strong { min-width: 40px; padding: 8px 12px; border-radius: 999px; background: #fde8e8; color: #a61b1b; text-align: center; }
 #workspace .report-popover > summary:focus-visible, #workspace .report-local-bar:focus-visible, #workspace .report-details-toggle:focus-visible, #workspace .report-review-link:focus-visible { outline: 2px solid var(--ui-green); outline-offset: 3px; }
 #workspace .report-analytics { display: grid; gap: 20px; min-width: 0; }
 #workspace .report-summary-context { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ui-muted); }

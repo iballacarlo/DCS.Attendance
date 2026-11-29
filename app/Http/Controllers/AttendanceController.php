@@ -75,6 +75,10 @@ class AttendanceController extends Controller
             ? ['rows' => []]
             : $reports->build(['start_date' => $weekStart->toDateString(), 'end_date' => $weekStart->copy()->addDays(5)->toDateString(),
                 'employee_id' => $faculty ? $request->user()->employee_id : $filters['employee_id'], 'room_id' => $filters['room_id'] ?: null]);
+        $classReport = $request->user()->role === 'admin'
+            ? $reports->build(['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(),
+                'term_id' => $termSelection, 'employee_id' => $filters['employee_id'] ?: null])
+            : null;
 
         return Inertia::render('Attendance/Index', [
             'employees' => $faculty ? [] : Employee::with('schedules')->where('status', 'active')->orderBy('last_name')->get(),
@@ -83,6 +87,7 @@ class AttendanceController extends Controller
             'rooms' => Room::where('is_active', true)->orderBy('code')->get(['id', 'code']),
             'weekly' => $weekly,
             'weeklyFacultyRequired' => $weeklyFacultyRequired,
+            'classReport' => $classReport,
         ]);
     }
 

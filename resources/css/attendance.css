@@ -5,6 +5,19 @@
 .entrance-kiosk .form-grid { padding: 8px 0; }
 .entrance-kiosk input, .entrance-kiosk select { min-height: 48px; }
 .panel .table-wrap { max-width: 100%; }
+.attendance-room-sessions .panel-heading { align-items: flex-end; }
+.attendance-room-sessions .panel-heading > div { min-width: 0; }
+.attendance-room-sessions .panel-heading p { margin: 5px 0 0; color: var(--ui-muted); }
+.attendance-room-sessions .panel-heading label, .attendance-room-table-controls label { display: grid; gap: 5px; min-width: 180px; margin: 0; }
+.attendance-room-sessions .panel-heading select, .attendance-room-table-controls select { min-height: 42px; }
+.attendance-room-table-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; color: var(--ui-muted); font-size: 12px; }
+.attendance-room-table caption { padding: 12px 14px; background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-paper)); color: var(--ui-ink); text-align: left; font-weight: 700; }
+.report-absent-panel .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.report-absent-panel .panel-heading h2 { margin: 0; }
+.report-absent-panel .panel-heading p { margin: 5px 0 0; color: var(--ui-muted); }
+.report-absent-panel .panel-heading > strong { min-width: 40px; padding: 8px 12px; border-radius: 999px; background: #fde8e8; color: #a61b1b; text-align: center; }
+.absent-session-details summary { color: var(--ui-green); cursor: pointer; font-weight: 650; }
+.absent-session-details ul { display: grid; gap: 5px; margin: 8px 0 0; padding-left: 18px; color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
 
 /* Let long navigation labels determine their own height instead of overflowing. */
 @media (min-width: 901px) {
