@@ -20,6 +20,8 @@ class ClassReportController extends Controller
         $filters = $request->validate([
             'cutoff_start' => ['nullable', 'date_format:Y-m-d'],
             'start_date' => ['nullable', 'date_format:Y-m-d'], 'end_date' => ['nullable', 'date_format:Y-m-d'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
+            'year' => ['nullable', 'integer', 'between:2000,2100'],
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
             'subject' => ['nullable', 'string', 'max:255'], 'section' => ['nullable', 'string', 'max:255'],
             'class_mode' => ['nullable', 'in:lecture,laboratory'],
@@ -30,6 +32,13 @@ class ClassReportController extends Controller
                 Carbon::parse($filters['start_date'])->diffInDays(Carbon::parse($filters['end_date'])) > 366)) {
             throw ValidationException::withMessages(['end_date' => 'Choose an ordered date range of up to 366 days.']);
         }
+        $monthly = ! empty($filters['month']) && ! empty($filters['year']);
+        if (! $monthly && empty($filters['cutoff_start']) && empty($filters['start_date']) && empty($filters['end_date'])) {
+            $today = Carbon::now('Asia/Manila');
+            $filters['month'] = $today->month;
+            $filters['year'] = $today->year;
+            $monthly = true;
+        }
         $cutoff = $filters['cutoff_start'] ?? null;
         // Existing dashboard/chart links open the cutoff containing their starting date.
         if (! $cutoff && ! empty($filters['start_date'])) {
@@ -37,10 +46,18 @@ class ClassReportController extends Controller
             $cutoff = $anchor->copy()->day($anchor->day <= 15 ? 1 : 16)->toDateString();
         }
         $termSelection = SemesterScheduleService::selection($request);
-        [$start, $end] = CutoffService::range($cutoff, $termSelection);
+        if ($monthly) {
+            $start = Carbon::create((int) $filters['year'], (int) $filters['month'], 1, 0, 0, 0, 'Asia/Manila');
+            $end = $start->copy()->endOfMonth();
+        } else {
+            [$start, $end] = CutoffService::range($cutoff, $termSelection);
+        }
         $filters = [
             'term_id' => $termSelection, 'semester_label' => $termSelection === 'legacy' ? 'Legacy / Unassigned' : (AcademicTerm::find((int) $termSelection)?->label ?? 'All semesters'),
             'cutoff_start' => $start->toDateString(),
+            'month' => (int) $start->month,
+            'year' => (int) $start->year,
+            'monthly' => $monthly,
             'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(),
             'employee_id' => $filters['employee_id'] ?? '', 'subject' => $filters['subject'] ?? '',
             'section' => $filters['section'] ?? '', 'class_mode' => $filters['class_mode'] ?? '',
@@ -75,6 +92,7 @@ class ClassReportController extends Controller
             'subjects' => $subjects,
             'sections' => $sections,
             'rooms' => Room::where('is_active', true)->orderBy('code')->get(['id', 'code']),
+            'months' => collect(range(1, 12))->map(fn ($month) => ['value' => $month, 'label' => Carbon::create()->month($month)->format('F')]),
         ]);
     }
 }

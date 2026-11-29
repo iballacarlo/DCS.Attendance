@@ -4,7 +4,13 @@ import { sessionIndicators } from './classAnalytics.js';
 export const reportColumns = ['Date', 'Faculty', 'Subject', 'Section', 'Room', 'Mode', 'Scheduled IN', 'Scheduled OUT', 'Actual IN', 'Actual OUT', 'Late (min)', 'Undertime (min)', 'Status', 'School warning', 'Exclusion'];
 export const reportValues = (r) => [formatDate(r.date), r.faculty, r.subject || '', r.section || '', r.room || '', r.class_mode || '', r.scheduled_start, r.scheduled_end, r.time_in || '', r.time_out || '', r.late_minutes, r.early_departure_minutes, sessionIndicators(r).map((item) => item.label).join('; '), r.school_attendance_warning ? 'No School IN' : '', r.exclusion || ''];
 export const reportSummary = (r) => [['Expected sessions', r.summary.expected], ['Eligible ended sessions', r.summary.ended], ['Complete', r.summary.complete], ['For review', r.summary.incomplete], ['Absent', r.summary.missed], ['Excluded', r.summary.excluded], ['Completion rate (%)', r.summary.completion_rate], ['On time & full class', r.summary.on_time || 0], ['Late classes', r.summary.late || 0], ['Undertime classes', r.summary.undertime || 0], ['Total late minutes', r.summary.total_late_minutes || 0], ['Total undertime minutes', r.summary.total_undertime_minutes || 0]];
-export const reportFilterLabel = (r) => Object.entries(r.filters).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k.replaceAll('_', ' ')}: ${['start_date', 'end_date', 'cutoff_start'].includes(k) ? formatDate(v) : v}`).join(' | ');
+export const reportFilterLabel = (r) => {
+    const filters = r.filters || {};
+    const month = filters.month ? new Intl.DateTimeFormat('en-PH', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(Number(filters.year) || 2000, Number(filters.month) - 1, 1))) : null;
+    const hidden = new Set(['monthly', 'month', 'year', 'start_date', 'end_date', 'cutoff_start']);
+    const parts = month ? [`Month: ${month} ${filters.year}`] : [`Period: ${filters.start_date || ''} – ${filters.end_date || ''}`];
+    return parts.concat(Object.entries(filters).filter(([k, v]) => !hidden.has(k) && v != null && v !== '').map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`)).join(' | ');
+};
 
 export async function makeClassReportWorkbook(report) {
     const { default: ExcelJS } = await import('exceljs');
@@ -88,7 +94,7 @@ export async function makeClassReportPdf(report) {
 }
 
 export async function exportClassReport(report, kind) {
-    const filename = `CLASS_ATTENDANCE_${report.filters.start_date}_${report.filters.end_date}`;
+    const filename = report.filters.month ? `CLASS_ATTENDANCE_${report.filters.year}_${String(report.filters.month).padStart(2, '0')}` : `CLASS_ATTENDANCE_${report.filters.start_date}_${report.filters.end_date}`;
     if (kind === 'pdf') { const pdf = await makeClassReportPdf(report); pdf.save(`${filename}.pdf`); return; }
     const workbook = await makeClassReportWorkbook(report);
     const buffer = await workbook.xlsx.writeBuffer();

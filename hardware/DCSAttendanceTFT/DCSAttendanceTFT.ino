@@ -766,19 +766,31 @@ void initializeRtc() {
     Serial.println("DS3231 not detected. Check 3.3V, GND, SDA->D21, SCL->D22.");
     return;
   }
-  if (rtc.lostPower()) {
-    Serial.println("DS3231 needs internet time sync before offline attendance is available.");
-    return;
-  }
+  // A DS3231 can report the lost-power flag after a battery replacement,
+  // brownout, or a brief power interruption even when its registers still
+  // contain a usable date/time. Do not discard that valid time: restore it so
+  // the terminal remains usable offline, then let the next SNTP sync clear the
+  // flag and correct any drift. Only reject the clock when the stored value is
+  // actually invalid or too old.
+  bool powerWasLost = rtc.lostPower();
   DateTime storedTime = rtc.now();
   if (!storedTime.isValid() || storedTime.unixtime() < MINIMUM_VALID_TIME) {
-    Serial.println("DS3231 time is invalid. Waiting for internet time sync.");
+    Serial.println(powerWasLost
+      ? "DS3231 lost power and has no valid time. Internet sync required."
+      : "DS3231 time is invalid. Waiting for internet time sync.");
     return;
   }
   struct timeval restoredTime = {};
   restoredTime.tv_sec = storedTime.unixtime();
   settimeofday(&restoredTime, nullptr);
-  Serial.println("DS3231 detected. System clock restored from battery-backed RTC (UTC).");
+  if (powerWasLost) {
+    // Keep the restored clock available offline, but request a correction as
+    // soon as SNTP becomes available. rtc.adjust() also clears the flag.
+    rtcSyncPending = true;
+    Serial.println("DS3231 time restored offline (power-loss flag set); waiting for internet correction.");
+  } else {
+    Serial.println("DS3231 detected. System clock restored from battery-backed RTC (UTC).");
+  }
 }
 
 void syncRtcFromInternet() {

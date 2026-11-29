@@ -79,9 +79,16 @@ class ClassReportService
         $rows = $rows->sortBy(fn ($r) => $r['date'].' '.$r['scheduled_start'].' '.$r['faculty'])->values();
         $summary = $this->summary($rows);
         $breakdown = fn ($field) => $rows->groupBy($field)->map(fn ($group, $label) => ['value' => $group->first()[$field], 'label' => $field === 'employee_id' ? $group->first()['faculty'] : ($label ?: 'Unspecified'), ...$this->summary($group)])->values();
+        $absentFaculty = $rows->where('status', 'missed')->map(fn ($row) => [
+            'key' => $row['key'], 'date' => $row['date'], 'faculty' => $row['faculty'],
+            'subject' => $row['subject'], 'section' => $row['section'], 'room' => $row['room'],
+            'scheduled_start' => $row['scheduled_start'], 'scheduled_end' => $row['scheduled_end'],
+            'employee_id' => $row['employee_id'],
+        ])->values();
 
         return ['filters' => $filters, 'rows' => $rows, 'summary' => $summary,
-            'trend' => $breakdown('date'), 'faculty_breakdown' => $breakdown('employee_id'), 'subject_breakdown' => $breakdown('subject')];
+            'trend' => $breakdown('date'), 'faculty_breakdown' => $breakdown('employee_id'), 'subject_breakdown' => $breakdown('subject'),
+            'absent_faculty' => $absentFaculty];
     }
 
     private function summary($rows): array
