@@ -15,7 +15,7 @@ class RoomAttendanceTimetableTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_room_week_is_independent_of_the_cutoff_and_faculty_week(): void
+    public function test_room_and_faculty_weekly_views_are_scoped_to_their_roles(): void
     {
         $this->travelTo(Carbon::parse('2026-10-22 12:00', 'Asia/Manila'));
         $room = Room::create(['code' => 'A-304', 'is_active' => true]);
@@ -35,11 +35,12 @@ class RoomAttendanceTimetableTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         $this->get('/attendance')->assertInertia(fn (Assert $page) => $page
-            ->where('filters.room_week_start', '2026-10-19')->has('roomWeekRows', 0));
+            ->where('filters.room_week_start', '2026-10-19')->has('roomWeekRows', 0)->missing('weekly'));
 
         $url = '/attendance?cutoff_start=2026-10-16&week_start=2026-10-19&room_week_start=2026-10-15&room_schedule_room=';
         $this->get($url.$room->id)->assertInertia(fn (Assert $page) => $page
-            ->where('filters.cutoff_start', '2026-10-16')->where('filters.week_start', '2026-10-19')->where('filters.room_week_start', '2026-10-12')
+            ->where('filters.cutoff_start', '2026-10-16')->missing('filters.week_start')->where('filters.room_week_start', '2026-10-12')
+            ->missing('weekly')
             ->has('roomWeekRows', 2)->where('roomWeekRows.0.subject', 'MONDAY CLASS')->where('roomWeekRows.0.late_minutes', 0)
             ->where('roomWeekRows.0.early_departure_minutes', 0)->where('roomWeekRows.0.time_in', '08:10')->where('roomWeekRows.0.time_out', '09:55')
             ->where('roomWeekRows.1.subject', 'SATURDAY CLASS')->where('roomWeekRows.1.status', 'missed'));
@@ -51,6 +52,10 @@ class RoomAttendanceTimetableTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $faculty->id]));
         $this->get($url.$room->id)->assertInertia(fn (Assert $page) => $page
-            ->has('roomWeekRows', 0)->missing('filters.room_schedule_room'));
+            ->has('weekly.rows', 1)->where('weekly.rows.0.subject', 'SATURDAY CLASS')
+            ->missing('roomWeekRows')->missing('classReport')->missing('filters.room_schedule_room'));
+
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => null]));
+        $this->get($url.$room->id)->assertInertia(fn (Assert $page) => $page->has('weekly.rows', 0)->missing('roomWeekRows'));
     }
 }

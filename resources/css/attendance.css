@@ -19,13 +19,17 @@
 .room-timetable-toolbar h3, .room-timetable-toolbar p { margin: 0; }
 .room-timetable-toolbar p { color: var(--ui-muted); font-size: 13px; }
 .room-timetable-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--ui-line); border-radius: 8px; }
-.room-timetable-grid { --room-hour-height: 7rem; display: grid; width: max-content; min-width: 100%; }
+.room-timetable-grid { --room-hour-height: 3.5rem; display: grid; width: max-content; min-width: 100%; }
 .room-timetable-header { display: grid; align-content: center; min-height: 52px; padding: 6px; background: var(--ui-surface); border-inline-end: 1px solid var(--ui-line); text-align: center; }
 .room-timetable-header time { color: var(--ui-muted); font-size: 12px; }
 .room-timetable-times { background: var(--ui-surface); border-inline-end: 1px solid var(--ui-line); }
 .room-timetable-times span { display: grid; place-items: center; height: var(--room-hour-height); box-sizing: border-box; padding: 4px; border-top: 1px solid var(--ui-line); color: var(--ui-muted); font-size: 11px; text-align: center; }
 .room-timetable-day { position: relative; height: calc(var(--room-hours) * var(--room-hour-height)); border-inline-end: 1px solid var(--ui-line); background: repeating-linear-gradient(to bottom, var(--ui-line) 0 1px, transparent 1px var(--room-hour-height)); }
-.room-timetable-block { position: absolute; display: flex; flex-direction: column; justify-content: safe center; box-sizing: border-box; overflow: auto; padding: 1px 4px; border: 1px solid var(--ui-line); background: var(--ui-soft-green); color: var(--ui-ink); font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.room-timetable-block { position: absolute; display: flex; flex-direction: column; justify-content: safe center; box-sizing: border-box; overflow: auto; padding: 0 4px; border: 1px solid var(--ui-line); border-inline-start-color: var(--session-ink, var(--ui-line)); background: var(--session-tint, var(--ui-surface)); color: var(--ui-ink); font-size: 11px; line-height: 1.12; text-align: center; overflow-wrap: anywhere; }
+.room-timetable-block.is-late_undertime { background: linear-gradient(90deg, var(--ui-soft-amber) 50%, var(--ui-soft-blue) 50%); }
+.room-timetable-block:focus-visible { outline: 2px solid var(--ui-ink); outline-offset: -2px; }
+.room-timetable-statuses { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+#workspace .room-timetable-statuses .session-status { padding: 0 3px; font-size: 10px; }
 .room-timetable-taps { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; font-weight: 600; }
 .room-timetable-taps > span { white-space: nowrap; }
 .attendance-disclosure > summary { cursor: pointer; font-weight: 700; }
@@ -89,11 +93,11 @@
 }
 @media (prefers-reduced-motion: reduce) { .ca-status-bar-track > span { transition: none; } }
 .session-status-list { display: flex; flex-wrap: wrap; gap: 5px; min-width: 130px; }
-#workspace .session-status { display: inline-block; padding: 4px 7px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--ui-surface); color: var(--ui-muted); font-size: 11px; font-weight: 700; white-space: nowrap; }
-#workspace .session-status.is-on_time { background: var(--ui-soft-green); color: var(--ui-green); }
-#workspace .session-status:is(.is-late, .is-incomplete) { background: var(--ui-soft-amber); color: var(--ui-amber); }
-#workspace .session-status.is-undertime { background: var(--ui-soft-blue); color: var(--ui-blue); }
-#workspace .session-status.is-missed { background: var(--ui-soft-red); color: var(--ui-red); }
+#workspace .session-status { display: inline-block; padding: 4px 7px; border: 1px solid var(--ui-line); border-radius: 6px; background: var(--session-tint, var(--ui-surface)); color: var(--session-ink, var(--ui-muted)); font-size: 11px; font-weight: 700; white-space: nowrap; }
+#workspace :is(.session-status, .room-timetable-block):is(.is-on_time, .is-complete) { --session-tint: var(--ui-soft-green); --session-ink: var(--ui-green); }
+#workspace :is(.session-status, .room-timetable-block):is(.is-late, .is-incomplete) { --session-tint: var(--ui-soft-amber); --session-ink: var(--ui-amber); }
+#workspace :is(.session-status, .room-timetable-block).is-undertime { --session-tint: var(--ui-soft-blue); --session-ink: var(--ui-blue); }
+#workspace :is(.session-status, .room-timetable-block).is-missed { --session-tint: var(--ui-soft-red); --session-ink: var(--ui-red); }
 .ca-overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; }
 #workspace .class-analytics .ca-overview-grid > .panel { margin: 0; min-width: 0; padding: 22px; }
 .ca-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }

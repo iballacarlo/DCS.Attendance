@@ -31,8 +31,11 @@ class AttendanceController extends Controller
             'search' => ['nullable', 'string', 'max:100'], 'cutoff_start' => ['nullable', 'date_format:Y-m-d'],
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
             'status' => ['nullable', 'in:'.AttendanceRecordService::FILTERS], 'method' => ['nullable', 'in:rfid,fingerprint,manual'],
-            'room_id' => ['nullable', 'integer', 'exists:rooms,id'], 'week_start' => ['nullable', 'date_format:Y-m-d'],
+            'room_id' => ['nullable', 'integer', 'exists:rooms,id'],
         ]);
+        if ($faculty) {
+            $filters += $request->validate(['week_start' => ['nullable', 'date_format:Y-m-d']]);
+        }
         if ($admin) {
             $filters += $request->validate([
                 'room_week_start' => ['nullable', 'date_format:Y-m-d'],
@@ -44,8 +47,7 @@ class AttendanceController extends Controller
         unset($filters['page']);
         $filters['per_page'] = (int) ($filters['per_page'] ?? 10);
         [$start, $end] = CutoffService::range($filters['cutoff_start'] ?? null, $termSelection);
-        $weekStart = Carbon::parse($filters['week_start'] ?? now('Asia/Manila'), 'Asia/Manila')->startOfWeek(Carbon::MONDAY);
-        $filters = array_merge(['search' => '', 'employee_id' => '', 'status' => '', 'method' => '', 'room_id' => ''], $filters, ['cutoff_start' => $start->toDateString(), 'week_start' => $weekStart->toDateString()]);
+        $filters = array_merge(['search' => '', 'employee_id' => '', 'status' => '', 'method' => '', 'room_id' => ''], $filters, ['cutoff_start' => $start->toDateString()]);
         $filters['term_id'] = $termSelection;
         $people = Employee::withoutGlobalScopes()->when($termSelection === '', fn ($q) => $q->whereNull('archived_at'))->with(['schedules', 'scheduleBreaks'])
             ->when($faculty, fn ($q) => $q->whereKey($request->user()->employee_id ?? 0))
@@ -77,20 +79,20 @@ class AttendanceController extends Controller
             $rows = $rows->where('room_id', (int) $filters['room_id'])->values();
         }
         $logs = $records->paginate($rows, $request, $filters);
-        // The weekly plot is intentionally scoped to one faculty member for admins.
-        // Rendering every faculty member in the same Monday-Saturday grid makes the
-        // monitoring view unreadable; the attendance list below may still show all.
-        $weeklyFacultyRequired = ! $faculty && ! $filters['employee_id'];
-        $weekly = $weeklyFacultyRequired
-            ? ['rows' => []]
-            : $reports->build(['start_date' => $weekStart->toDateString(), 'end_date' => $weekStart->copy()->addDays(5)->toDateString(),
-                'employee_id' => $faculty ? $request->user()->employee_id : $filters['employee_id'], 'room_id' => $filters['room_id'] ?: null]);
-        $classReport = $admin
-            ? $reports->build(['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(),
-                'term_id' => $termSelection, 'employee_id' => $filters['employee_id'] ?: null])
-            : null;
-        $roomWeekRows = [];
+        $views = [];
+        if ($faculty) {
+            $weekStart = Carbon::parse($filters['week_start'] ?? now('Asia/Manila'), 'Asia/Manila')->startOfWeek(Carbon::MONDAY);
+            $filters['week_start'] = $weekStart->toDateString();
+            $facultyId = $request->user()->employee_id;
+            $views['weekly'] = $facultyId ? $reports->build([
+                'start_date' => $filters['week_start'], 'end_date' => $weekStart->copy()->addDays(5)->toDateString(),
+                'employee_id' => $facultyId, 'room_id' => $filters['room_id'] ?: null,
+            ]) : ['rows' => []];
+        }
         if ($admin) {
+            $views['classReport'] = $reports->build(['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(),
+                'term_id' => $termSelection, 'employee_id' => $filters['employee_id'] ?: null]);
+            $views['roomWeekRows'] = [];
             $roomWeek = Carbon::parse($filters['room_week_start'] ?? now('Asia/Manila'), 'Asia/Manila')->startOfWeek(Carbon::MONDAY);
             $filters['room_week_start'] = $roomWeek->toDateString();
             $room = (string) ($filters['room_schedule_room'] ?? '');
@@ -101,19 +103,15 @@ class AttendanceController extends Controller
                     'start_date' => $filters['room_week_start'], 'end_date' => $roomWeek->copy()->addDays(5)->toDateString(),
                     'term_id' => $termSelection, 'room_id' => $unassigned ? null : (int) $room,
                 ]);
-                $roomWeekRows = $unassigned ? $roomReport['rows']->whereNull('room_id')->values() : $roomReport['rows'];
+                $views['roomWeekRows'] = $unassigned ? $roomReport['rows']->whereNull('room_id')->values() : $roomReport['rows'];
             }
         }
 
         return Inertia::render('Attendance/Index', [
-            'employees' => $faculty ? [] : Employee::with('schedules')->where('status', 'active')->orderBy('last_name')->get(),
             'logs' => $logs,
             'filters' => $filters,
             'rooms' => Room::where('is_active', true)->orderBy('code')->get(['id', 'code']),
-            'weekly' => $weekly,
-            'weeklyFacultyRequired' => $weeklyFacultyRequired,
-            'classReport' => $classReport,
-            'roomWeekRows' => $roomWeekRows,
+            ...$views,
         ]);
     }
 

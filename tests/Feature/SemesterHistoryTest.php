@@ -912,7 +912,8 @@ class SemesterHistoryTest extends TestCase
         ])->assertSessionHasNoErrors();
         $version = FacultyScheduleVersion::firstOrFail();
         $this->assertSame('2026-10-01', $version->effective_from->toDateString());
-        $this->get('/attendance?employee_id='.$this->employee->id.'&week_start=2026-10-05')
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $this->employee->id]))
+            ->get('/attendance?week_start=2026-10-05')
             ->assertOk()->assertInertia(fn (Assert $page) => $page
             ->has('weekly.rows', 1)->where('weekly.rows.0.date', '2026-10-05')
             ->where('weekly.rows.0.scheduled_start', fn ($time) => substr($time, 0, 5) === '17:00')
@@ -943,7 +944,8 @@ class SemesterHistoryTest extends TestCase
         $this->assertSame('2026-10-05', $version->fresh()->effective_from->toDateString());
         $this->get($url.'?term_id='.$term->id)
             ->assertInertia(fn (Assert $page) => $page->where('hasUnpublishedSchedule', false));
-        $this->get('/attendance?employee_id='.$this->employee->id.'&week_start=2026-10-05')
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $this->employee->id]))
+            ->get('/attendance?week_start=2026-10-05')
             ->assertOk()->assertInertia(fn (Assert $page) => $page
             ->has('weekly.rows', 1)->where('weekly.rows.0.date', '2026-10-05'));
         $this->assertCount(0, SemesterScheduleService::schedules($this->employee, Carbon::parse('2026-10-04', 'Asia/Manila')));
@@ -974,7 +976,8 @@ class SemesterHistoryTest extends TestCase
         $this->assertSame('2026-10-05', $latest->effective_from->toDateString());
         $this->assertSame('2026-10-01', $original->fresh()->effective_from->toDateString());
         $this->assertCount(2, SemesterScheduleService::schedules($this->employee, Carbon::parse('2026-10-02', 'Asia/Manila')));
-        $this->get('/attendance?employee_id='.$this->employee->id.'&week_start=2026-10-05')
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $this->employee->id]))
+            ->get('/attendance?week_start=2026-10-05')
             ->assertOk()->assertInertia(fn (Assert $page) => $page->has('weekly.rows', 2)
             ->where('weekly.rows.0.date', '2026-10-05')
             ->where('weekly.rows.0.scheduled_start', fn ($time) => substr($time, 0, 5) === '08:00')
@@ -1005,11 +1008,12 @@ class SemesterHistoryTest extends TestCase
         }
         $this->assertSame(3, FacultyScheduleVersion::count());
         $this->assertSame('2026-10-05', $postponed->fresh()->effective_from->toDateString());
-        $this->get('/attendance?employee_id='.$this->employee->id.'&week_start=2026-10-05')
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $this->employee->id]))
+            ->get('/attendance?week_start=2026-10-05')
             ->assertOk()->assertInertia(fn (Assert $page) => $page->has('weekly.rows', 2)
             ->where('weekly.rows.1.date', '2026-10-05')
             ->where('weekly.rows.1.scheduled_start', fn ($time) => substr($time, 0, 5) === '17:00'));
-        $this->get($url.'?term_id='.$term->id)
+        $this->actingAs($this->admin)->get($url.'?term_id='.$term->id)
             ->assertInertia(fn (Assert $page) => $page->where('hasUnpublishedSchedule', false));
         $this->assertSame(1, app(SemesterManagementService::class)->publishAll($term, $this->admin)['unchanged']);
         foreach (['2026-10-06', '2026-10-12'] as $day) {

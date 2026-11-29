@@ -1,3 +1,4 @@
+import { sessionIndicators } from '../lib/classAnalytics';
 import { dateToday, formatDate, time12 } from '../lib/format';
 import { roomTimetable } from '../lib/roomTimetable';
 import { plottingTime } from '../lib/weeklyPlotting';
@@ -23,14 +24,22 @@ function TimetableGrid({ model, roomLabel }) {
                 {hours.map((hour) => <span key={hour}>{hourLabel(hour)}–{hourLabel(hour + 60)}</span>)}
             </div>
             {days.map((day) => <div className="room-timetable-day" role="group" aria-label={`${day.name}, ${formatDate(day.date)}`} key={day.date}>
-                {day.blocks.map(({ row, from, to, lane, lanes }) => <div className="room-timetable-block" key={row.key}
-                    title={`${time12(row.scheduled_start)} – ${time12(row.scheduled_end)}`}
-                    style={{ top: timePosition(from), bottom: `calc(100% - ${timePosition(to)})`, left: `${100 * lane / lanes}%`, width: `${100 / lanes}%` }}>
-                    <span><strong>{row.subject || 'Class'}</strong>{classMode[row.class_mode] && ` · ${classMode[row.class_mode]}`}</span>
-                    {row.section && <span>{row.section}</span>}
-                    {row.faculty && <span>{row.faculty}</span>}
-                    <span className="room-timetable-taps"><span>IN {tapLabel(row.time_in)}</span><span>OUT {tapLabel(row.time_out)}</span></span>
-                </div>)}
+                {day.blocks.map(({ row, from, to, lane, lanes }) => {
+                    const statuses = sessionIndicators(row);
+                    const tone = statuses.length > 1 ? 'late_undertime' : statuses[0].key;
+
+                    return <div className={`room-timetable-block is-${tone}`} key={row.key}
+                        tabIndex={to - from < 60 ? 0 : undefined}
+                        title={`${time12(row.scheduled_start)} – ${time12(row.scheduled_end)}`}
+                        style={{ top: timePosition(from), bottom: `calc(100% - ${timePosition(to)})`, left: `${100 * lane / lanes}%`, width: `${100 / lanes}%` }}>
+                        <div className="room-timetable-statuses">
+                            {statuses.map(({ key, label }) => <span key={key} className={`session-status is-${key}`}>{label}</span>)}
+                        </div>
+                        <span><strong>{row.subject || 'Class'}</strong>{classMode[row.class_mode] && ` · ${classMode[row.class_mode]}`}</span>
+                        <span>{[row.section, row.faculty].filter(Boolean).join(' · ')}</span>
+                        <span className="room-timetable-taps"><span>IN {tapLabel(row.time_in)}</span><span>OUT {tapLabel(row.time_out)}</span></span>
+                    </div>;
+                })}
             </div>)}
         </div>
     </div>;

@@ -35,7 +35,7 @@ test('assigns lanes to overlapping classes and reuses the full column for back-t
     ]);
 });
 
-test('renders room scheduling details and actual IN and OUT in each class block', async () => {
+test('renders actual taps, status labels and matching color classes in the room timetable', async () => {
     const sourceUrl = new URL('../../resources/js/components/RoomAttendanceTimetable.jsx', import.meta.url);
     const { code } = await transform(await readFile(sourceUrl, 'utf8'), { loader: 'jsx', format: 'esm', jsx: 'automatic' });
     const source = code.replace(/from "([^"]+)"/g, (_, name) => {
@@ -50,9 +50,19 @@ test('renders room scheduling details and actual IN and OUT in each class block'
     for (const label of ['A-304', 'Monday', 'Saturday', '7 AM–8 AM', '08:00 AM – 09:30 AM', 'DCIT 22', 'LAB', 'BSCS-1A', 'Ferros', 'IN 08:05 AM', 'OUT 09:30 AM']) {
         assert.ok(html.includes(label), label);
     }
-    assert.doesNotMatch(html, /Late|aria-haspopup|<dialog/);
-    const incomplete = renderToStaticMarkup(React.createElement(RoomAttendanceTimetable, { ...props, rows: [{ ...row, time_in: null, time_out: null }] }));
-    assert.match(incomplete, /IN —.*OUT —/);
+    assert.match(html, /room-timetable-block is-late/);
+    assert.match(html, /session-status is-late">Late · 5 min/);
+    const render = (status) => renderToStaticMarkup(React.createElement(RoomAttendanceTimetable, { ...props, rows: [{ ...row, ...status }] }));
+    const combined = render({ early_departure_minutes: 3 });
+    assert.match(combined, /room-timetable-block is-late_undertime/);
+    assert.match(combined, /session-status is-late">Late · 5 min.*session-status is-undertime">Undertime · 3 min/);
+    assert.match(render({ late_minutes: 0 }), /room-timetable-block is-on_time.*session-status is-on_time">On time/);
+    assert.match(render({ late_minutes: 0, early_departure_minutes: 3 }), /room-timetable-block is-undertime.*session-status is-undertime">Undertime/);
+    assert.match(render({ status: 'incomplete', time_out: null }), /room-timetable-block is-incomplete.*session-status is-incomplete">For review.*OUT —/);
+    assert.match(render({ status: 'missed', time_in: null, time_out: null }), /room-timetable-block is-missed.*session-status is-missed">Absent.*IN —.*OUT —/);
+    assert.match(render({ status: 'upcoming', ended: false }), /room-timetable-block is-upcoming.*session-status is-upcoming">Not started/);
+    assert.match(render({ status: 'in_progress', ended: false }), /room-timetable-block is-in_progress.*session-status is-in_progress">Class in progress/);
+    assert.match(render({ status: 'excluded' }), /room-timetable-block is-excluded.*session-status is-excluded">Not required/);
     const empty = renderToStaticMarkup(React.createElement(RoomAttendanceTimetable, { ...props, rows: [] }));
     assert.match(empty, /No classes scheduled for this room this week/);
 });

@@ -12,7 +12,7 @@ import { fullName, time12, formatDate } from '../../lib/format';
 
 const moveWeek = (value, days) => { const d = new Date(`${value}T00:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
-export default function AttendanceIndex({ employees, logs, filters, rooms = [], weekly = { rows: [] }, weeklyFacultyRequired = false, classReport = null, roomWeekRows = [] }) {
+export default function AttendanceIndex({ logs, filters, rooms = [], weekly, classReport, roomWeekRows = [] }) {
     const { auth, semesterOptions = [] } = usePage().props;
     const admin = auth.user.role === 'admin';
     const [correcting, setCorrecting] = useState(null);
@@ -51,7 +51,6 @@ export default function AttendanceIndex({ employees, logs, filters, rooms = [], 
         groups.get(key).sessions.push(row);
         return groups;
     }, new Map()).values()];
-    const weeklyView = <WeeklyClassAttendance rows={weekly.rows} weekStart={filters.week_start} moveWeek={moveWeek} onWeekChange={(week_start) => reload({ week_start })} admin={admin} employees={employees} selectedEmployeeId={filters.employee_id} onFacultySelect={(employee_id) => reload({ employee_id })} facultySelectionRequired={weeklyFacultyRequired} onCorrect={openCorrection} />;
     const records = (
         <section className={admin ? undefined : 'panel'} aria-label="Class attendance records">
             {!admin && <div className="panel-heading"><h2>Class attendance records</h2></div>}
@@ -73,8 +72,8 @@ export default function AttendanceIndex({ employees, logs, filters, rooms = [], 
         </section>
     );
 
-    return <AppLayout title="Class Attendance" subtitle="Room-based classroom monitoring. Class taps remain separate from the DTR.">
-        {admin && classReport ? <>
+    return <AppLayout title="Class Attendance" subtitle={admin ? 'Monitor classroom attendance by room.' : 'View your weekly classes and attendance records.'}>
+        {admin ? <>
             <RoomAttendanceReport rows={classReport.rows} weekRows={roomWeekRows} rooms={rooms} filters={filters} moveWeek={moveWeek} onRoomChange={(room_schedule_room) => reload({ room_schedule_room })} onWeekChange={(room_week_start) => reload({ room_week_start })} onCutoffChange={changeCutoff} onTermChange={changeTerm} />
             <details className="panel attendance-disclosure" open={recordsOpen} onToggle={(event) => setRecordsOpen(event.currentTarget.open)}>
                 <summary>Attendance Records</summary>
@@ -84,16 +83,15 @@ export default function AttendanceIndex({ employees, logs, filters, rooms = [], 
                 </div>
             </details>
             <details className="panel attendance-disclosure">
-                <summary>Weekly View</summary>
-                <div className="attendance-disclosure-content">{weeklyView}</div>
-            </details>
-            <details className="panel attendance-disclosure">
                 <summary>Faculty Not Attending Class <span>{absentFacultyGroups.length} faculty</span></summary>
                 <div className="attendance-disclosure-content">
                     <div className="table-wrap"><table><thead><tr><th>Faculty</th><th>Missed classes</th><th>Session details</th></tr></thead><tbody>{absentFacultyGroups.length ? absentFacultyGroups.map((group) => <tr key={`absent-${group.employeeId ?? group.faculty}`}><td>{group.faculty}</td><td>{group.sessions.length}</td><td><details className="absent-session-details"><summary>View sessions</summary><ul>{group.sessions.map((row) => <li key={row.key}>{formatDate(row.date)} · {row.subject || '—'} / {row.section || '—'} · {row.room || 'Not assigned'} · {time12(row.scheduled_start)}–{time12(row.scheduled_end)}</li>)}</ul></details></td></tr>) : <tr><td colSpan={3}>No absent faculty in this cutoff.</td></tr>}</tbody></table></div>
                 </div>
             </details>
-        </> : <>{weeklyView}{records}</>}
+        </> : <>
+            {weekly && <WeeklyClassAttendance rows={weekly.rows} weekStart={filters.week_start} moveWeek={moveWeek} onWeekChange={(week_start) => reload({ week_start })} />}
+            {records}
+        </>}
         {correcting && <section className="panel correction-panel"><div className="panel-heading"><h2>Correct missing class OUT</h2><button className="ui-secondary" onClick={closeCorrection}>Cancel</button></div><p>{correcting.employee_name || fullName(correcting.employee)} · {correcting.subject} · {correcting.room_code}</p><div className="compact-form-row"><label>Actual OUT<input type="time" value={correction.data.time_out} onChange={(e) => correction.setData('time_out', e.target.value)} /></label><label>Valid reason<textarea value={correction.data.reason} onChange={(e) => correction.setData('reason', e.target.value)} maxLength="1000" /></label><button disabled={correction.processing || !correction.data.time_out || correction.data.reason.length < 5} onClick={saveCorrection}>Save correction</button></div>{Object.values(correction.errors).map((error) => <p className="field-error" key={error}>{error}</p>)}</section>}
         {resolving && <section className="panel conflict-resolution-panel"><div className="panel-heading"><h2>Resolve room conflict</h2><button className="ui-secondary" onClick={closeResolution}>Cancel</button></div><p>Select the valid attendance record to keep. The selected row above will be marked voided and preserved only in the audit trail.</p><div className="compact-form-row conflict-resolution-row"><label>Valid record<select value={conflict.data.valid_attendance_log_id} onChange={(e) => conflict.setData('valid_attendance_log_id', e.target.value)}><option value="">Select valid attendance</option>{resolving.room_conflicts.map((item) => <option value={item.id} key={item.id}>{item.faculty} · {item.subject} / {item.section} · IN {time12(item.time_in)}{item.time_out ? ` · OUT ${time12(item.time_out)}` : ''}</option>)}</select></label><label>Resolution reason<textarea value={conflict.data.reason} onChange={(e) => conflict.setData('reason', e.target.value)} maxLength="1000" placeholder="Explain why this duplicate attendance is invalid" /></label><button className="ui-danger" disabled={conflict.processing || !conflict.data.valid_attendance_log_id || conflict.data.reason.length < 5} onClick={saveResolution}>Void duplicate</button></div>{Object.values(conflict.errors).map((error) => <p className="field-error" key={error}>{error}</p>)}</section>}
     </AppLayout>;
