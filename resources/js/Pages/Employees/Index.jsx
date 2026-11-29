@@ -106,9 +106,9 @@ export default function EmployeeIndex({ employees, filters, ranks }) {
     const remove = async (employee) => {
         if (
             await ask({
-                title: "Delete faculty record?",
-                message: `Permanently delete ${fullName(employee)} including their schedules, attendance and linked credentials? To retain these and hide them from the system, use Archive instead. This deletion cannot be undone.`,
-                confirmLabel: "Delete Faculty",
+                title: "Permanently delete faculty?",
+                message: `Permanently delete ${fullName(employee)} and their account, schedules, attendance, DTR history, and linked credentials? This action cannot be undone.`,
+                confirmLabel: "Delete Permanently",
                 tone: "danger",
             })
         ) {
@@ -490,6 +490,10 @@ export default function EmployeeIndex({ employees, filters, ranks }) {
                                                     <button
                                                         className="link-danger ui-control ui-action ui-danger"
                                                         type="button"
+                                                        disabled={
+                                                            employee.id ===
+                                                            ownEmployeeId
+                                                        }
                                                         onClick={() =>
                                                             remove(employee)
                                                         }

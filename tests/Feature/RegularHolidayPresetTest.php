@@ -10,6 +10,7 @@ use App\Services\DtrService;
 use App\Services\RegularHolidayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -68,6 +69,39 @@ class RegularHolidayPresetTest extends TestCase
         $manual = CalendarEvent::create(['title' => 'Department suspension', 'type' => 'suspension', 'start_date' => '2026-12-02', 'end_date' => '2026-12-02', 'scope_type' => 'campus', 'is_paid' => false]);
         $this->actingAs(User::factory()->create(['role' => 'admin']))->get('/school-calendar?month=2026-12')->assertInertia(fn (Assert $p) => $p->has('events', 1)->where('events.0.id', $manual->id)->has('regularHolidays', 12));
         $this->assertDatabaseCount('calendar_events', 1);
+    }
+
+    public function test_admin_can_remove_a_preset_from_the_calendar_and_live_attendance(): void
+    {
+        $employee = Employee::create(['employee_no' => 'HOLIDAY-REMOVE', 'first_name' => 'Holiday', 'last_name' => 'Faculty', 'rate_amount' => 0, 'status' => 'active']);
+        $employee->schedules()->create(['day_of_week' => 1, 'schedule_type' => 'class', 'start_time' => '08:00', 'end_time' => '10:00', 'subject' => 'DCIT 21', 'section' => 'BSIT 1A', 'class_mode' => 'lecture']);
+        $this->travelTo(Carbon::parse('2026-12-01 12:00', 'Asia/Manila'));
+        $url = '/school-calendar/regular-holidays/2026-11-30';
+        $calendar = '/settings/holidays-suspensions?year=2026';
+
+        $this->actingAs(User::factory()->create(['role' => 'faculty']))->delete($url)->assertForbidden();
+        $this->assertSame('Bonifacio Day', RegularHolidayService::eventFor('2026-11-30')->title);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->from($calendar)->delete($url)->assertRedirect($calendar);
+        $this->from($calendar)->delete($url)->assertRedirect($calendar);
+        $this->delete('/school-calendar/regular-holidays/2026-11-31')->assertNotFound();
+        $this->get($calendar)->assertInertia(fn (Assert $page) => $page->has('regularHolidays', 11)
+            ->where('regularHolidays', fn ($rows) => collect($rows)->doesntContain('title', 'Bonifacio Day')));
+        $this->assertNull(RegularHolidayService::eventFor('2026-11-30'));
+        $this->assertSame('Bonifacio Day', RegularHolidayService::eventFor('2027-11-30')->title);
+        $this->assertDatabaseCount('calendar_events', 0);
+        $this->assertSame(1, DB::table('audit_trails')->where('action', 'calendar.preset_removed')->count());
+
+        $filters = ['start_date' => '2026-11-30', 'end_date' => '2026-11-30'];
+        $report = app(ClassReportService::class)->build($filters);
+        $this->assertSame('missed', $report['rows'][0]['status']);
+        $row = app(DtrService::class)->build($employee, '2026-11-30', '2026-11-30')['rows'][0];
+        $this->assertSame('absent', $row['status']);
+        $this->assertNull($row['event']);
+
+        CalendarEvent::create(['title' => 'Campus suspension', 'type' => 'suspension', 'start_date' => '2026-11-30', 'end_date' => '2026-11-30', 'scope_type' => 'campus', 'is_paid' => false]);
+        $this->assertSame('Campus suspension', app(ClassReportService::class)->build($filters)['rows'][0]['exclusion']);
     }
 
     public function test_year_list_keeps_cross_year_suspensions_and_selects_the_correct_holiday_presets(): void

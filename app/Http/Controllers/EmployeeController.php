@@ -13,6 +13,7 @@ use App\Models\FacultyScheduleVersion;
 use App\Models\FacultyTermAssignment;
 use App\Models\Room;
 use App\Models\User;
+use App\Services\FacultyDeletionService;
 use App\Services\GoogleAppsScriptMailer;
 use App\Services\SemesterManagementService;
 use App\Services\SemesterScheduleService;
@@ -307,14 +308,12 @@ class EmployeeController extends Controller
         return redirect()->route('employees.schedule.edit', ['employee' => $employee->id, 'term_id' => $request->input('term_id')])->with('success', $message);
     }
 
-    public function destroy(Employee $employee)
+    public function destroy(Request $request, Employee $employee, FacultyDeletionService $deletion)
     {
-        DB::transaction(function () use ($employee) {
-            $employee->user?->delete();
-            $employee->delete();
-        });
+        $deletion->delete($employee->id, $request->user());
+        Inertia::clearHistory();
 
-        return redirect()->route('employees.index')->with('success', 'Faculty record deleted.');
+        return redirect()->route('employees.index')->with('success', 'Faculty and all linked records were permanently deleted.');
     }
 
     private function validated(Request $request, ?int $employeeId = null, bool $isCreating = false): array

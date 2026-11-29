@@ -39,8 +39,10 @@ export default function CalendarIndex({ year, events, canManage, regularHolidays
         editing ? form.put(`/school-calendar/events/${editing}`, options) : form.post('/school-calendar/events', options);
     };
     const remove = async (entry) => {
-        if (await ask({ title: 'Delete entry?', message: `Remove ${entry.title}?`, confirmLabel: 'Delete Entry', tone: 'danger' })) {
-            router.delete(`/school-calendar/events/${entry.id}`, { preserveScroll: true, onSuccess: () => { if (editing === entry.id) reset(); } });
+        const message = entry.automatic ? `Remove ${entry.title} from the school calendar and attendance checks for this date?` : `Remove ${entry.title}?`;
+        if (await ask({ title: 'Delete entry?', message, confirmLabel: 'Delete Entry', tone: 'danger' })) {
+            const path = entry.automatic ? `/school-calendar/regular-holidays/${entry.start_date.slice(0, 10)}` : `/school-calendar/events/${entry.id}`;
+            router.delete(path, { preserveScroll: true, onSuccess: () => { if (editing === entry.id) reset(); } });
         }
     };
     const typeOptions = { ...holidayTypes, ...Object.fromEntries(events.filter((entry) => !holidayTypes[entry.type]).map((entry) => [entry.type, entryTypes[entry.type] || entry.type])) };
@@ -66,7 +68,7 @@ export default function CalendarIndex({ year, events, canManage, regularHolidays
                 <td>{formatDate(entry.start_date)}{entry.start_date.slice(0, 10) !== entry.end_date.slice(0, 10) && <small>to {formatDate(entry.end_date)}</small>}</td>
                 <td><strong>{entry.title}</strong>{entry.remarks && <small>{entry.remarks}</small>}</td><td><span className="badge">{entryTypes[entry.type] || entry.type}</span></td>
                 <td>{entry.scope_type === 'campus' ? 'All DCS faculty' : entry.scope_type === 'department' ? entry.department : `${entry.employees?.length || 0} selected faculty`}</td>
-                {canManage && <td>{entry.automatic ? '—' : <div className="holiday-row-actions"><button type="button" className="ui-control ui-action ui-secondary" aria-label={`Edit ${entry.title}`} onClick={() => openForm(entry)}><Edit3 size={15} />Edit</button><button type="button" className="ui-control ui-action ui-danger" aria-label={`Delete ${entry.title}`} onClick={() => remove(entry)}><Trash2 size={15} />Delete</button></div>}</td>}
+                {canManage && <td><div className="holiday-row-actions">{!entry.automatic && <button type="button" className="ui-control ui-action ui-secondary" aria-label={`Edit ${entry.title}`} onClick={() => openForm(entry)}><Edit3 size={15} />Edit</button>}<button type="button" className="ui-control ui-action ui-danger" aria-label={`Delete ${entry.title}`} onClick={() => remove(entry)}><Trash2 size={15} />Delete</button></div></td>}
             </tr>) : <tr><td colSpan={canManage ? 5 : 4}>No holidays or suspensions match this view.</td></tr>}</tbody></table></div>
             <div className="holiday-list-footer"><span>{rows.length ? (current - 1) * 10 + 1 : 0}–{Math.min(current * 10, rows.length)} of {rows.length} entries</span>{pages > 1 && <nav className="session-pagination" aria-label="Holidays and suspensions pages"><button type="button" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</button><span>{current} / {pages}</span><button type="button" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</button></nav>}</div>
         </section>

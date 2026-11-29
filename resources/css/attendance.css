@@ -30,7 +30,7 @@
 .room-timetable-block:focus-visible { outline: 2px solid var(--ui-ink); outline-offset: -2px; }
 .room-timetable-statuses { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
 #workspace .room-timetable-statuses .session-status { padding: 0 3px; font-size: 10px; }
-.room-timetable-taps { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; font-weight: 600; }
+.room-timetable-taps { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .room-timetable-taps > span { white-space: nowrap; }
 .attendance-disclosure > summary { cursor: pointer; font-weight: 700; }
 .attendance-disclosure > summary span { margin-inline-start: 8px; color: var(--ui-muted); font-size: 12px; font-weight: 500; }

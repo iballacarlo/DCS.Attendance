@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AttendanceConflictResolution;
 use App\Models\AttendanceDevice;
 use App\Models\AttendanceLog;
 use App\Models\CalendarEvent;
@@ -16,6 +17,7 @@ use App\Models\Room;
 use App\Models\User;
 use App\Services\ClassAttendanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -48,6 +50,7 @@ class FacultyArchiveTest extends TestCase
 
     public function test_archive_hides_history_and_direct_urls_without_deleting_data(): void
     {
+        $this->travelTo(Carbon::parse('2026-10-06 12:00', 'Asia/Manila'));
         [$employee, $faculty, $schedule, $log] = $this->faculty();
         [$visible, $visibleUser, $visibleSchedule, $visibleLog] = $this->faculty('COS-0002');
         $period = $this->period();
@@ -118,6 +121,50 @@ class FacultyArchiveTest extends TestCase
         $this->assertDatabaseMissing('attendance_logs', ['id' => $log->id]);
         $this->assertDatabaseMissing('faculty_term_assignments', ['employee_id' => $employee->id]);
         $this->assertDatabaseHas('audit_trails', ['record_id' => $employee->id, 'action' => 'faculty.deleted']);
+    }
+
+    public function test_admin_can_permanently_delete_active_faculty_with_linked_room_and_semester_records(): void
+    {
+        [$employee, $faculty, $schedule, $log] = $this->faculty();
+        [$other, $otherUser, , $otherLog] = $this->faculty('COS-0002');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $room = Room::create(['code' => 'DIRECT-DELETE', 'is_active' => true]);
+        $log->update(['room_id' => $room->id, 'voided_at' => now(), 'voided_by' => $admin->id, 'resolved_against_log_id' => $otherLog->id]);
+        $otherLog->update(['room_id' => $room->id]);
+        $conflict = AttendanceConflictResolution::create([
+            'room_id' => $room->id, 'attendance_date' => '2026-10-05', 'kept_attendance_log_id' => $otherLog->id,
+            'voided_attendance_log_id' => $log->id, 'resolved_by' => $admin->id, 'reason' => 'Duplicate room record',
+            'kept_snapshot' => ['faculty' => $other->full_name], 'voided_snapshot' => ['faculty' => $employee->full_name],
+        ]);
+        DB::table('faculty_term_assignments')->insert(['academic_term_id' => 1, 'employee_id' => $employee->id, 'profile' => '{}', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('sessions')->insert(['id' => 'deleted-faculty-session', 'user_id' => $faculty->id, 'payload' => '', 'last_activity' => now()->timestamp]);
+
+        $this->actingAs($faculty)->delete('/employees/'.$employee->id)->assertForbidden();
+        $this->actingAs($admin)->delete('/archived-faculty/'.$employee->id)->assertNotFound();
+        $this->from('/employees')->delete('/employees/'.$employee->id)->assertRedirect('/employees')->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('employees', ['id' => $employee->id]);
+        $this->assertDatabaseMissing('users', ['id' => $faculty->id]);
+        $this->assertDatabaseMissing('sessions', ['id' => 'deleted-faculty-session']);
+        $this->assertDatabaseMissing('faculty_schedules', ['id' => $schedule->id]);
+        $this->assertDatabaseMissing('attendance_logs', ['id' => $log->id]);
+        $this->assertDatabaseMissing('attendance_conflict_resolutions', ['id' => $conflict->id]);
+        $this->assertDatabaseMissing('faculty_term_assignments', ['employee_id' => $employee->id]);
+        $this->assertDatabaseHas('attendance_logs', ['id' => $otherLog->id, 'employee_id' => $other->id]);
+        $this->assertDatabaseHas('users', ['id' => $otherUser->id]);
+        $this->assertDatabaseHas('audit_trails', ['record_id' => $employee->id, 'action' => 'faculty.deleted']);
+        $this->assertDatabaseMissing('audit_trails', ['record_id' => $employee->id, 'action' => 'faculty.archived']);
+    }
+
+    public function test_admin_cannot_delete_the_faculty_linked_to_their_own_account(): void
+    {
+        [$employee] = $this->faculty();
+        $admin = User::factory()->create(['role' => 'admin', 'employee_id' => $employee->id]);
+
+        $this->actingAs($admin)->from('/employees')->delete('/employees/'.$employee->id)
+            ->assertRedirect('/employees')->assertSessionHasErrors('employee');
+        $this->assertDatabaseHas('employees', ['id' => $employee->id]);
+        $this->assertDatabaseHas('users', ['id' => $admin->id, 'employee_id' => $employee->id]);
     }
 
     public function test_archive_operations_are_admin_only(): void

@@ -3,11 +3,14 @@
 namespace App\Services;
 
 use App\Models\CalendarEvent;
+use App\Models\SystemSetting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 class RegularHolidayService
 {
+    private const REMOVED_PREFIX = 'regular_holiday_removed:';
+
     // Only dates confirmed by the cited official issuances belong here.
     // Do not calculate provisional Eid dates or assume substitute weekdays.
     private const DATES = [
@@ -47,7 +50,15 @@ class RegularHolidayService
 
     public static function events(int $year): Collection
     {
-        return collect(self::DATES[$year] ?? [])->map(function ($title, $day) use ($year) {
+        $dates = collect(self::DATES[$year] ?? []);
+        if ($dates->isEmpty()) {
+            return $dates;
+        }
+
+        $prefix = self::REMOVED_PREFIX.$year.'-';
+        $removed = SystemSetting::whereIn('key', $dates->keys()->map(fn ($day) => $prefix.$day))->pluck('key')->flip();
+
+        return $dates->reject(fn ($title, $day) => $removed->has($prefix.$day))->map(function ($title, $day) use ($year) {
             return new CalendarEvent([
                 'title' => $title, 'type' => 'regular_holiday',
                 'start_date' => $year.'-'.$day, 'end_date' => $year.'-'.$day,
@@ -61,11 +72,18 @@ class RegularHolidayService
         $date = $date instanceof Carbon ? $date : Carbon::parse($date, 'Asia/Manila');
         $title = self::DATES[$date->year][$date->format('m-d')] ?? null;
 
-        return $title ? new CalendarEvent([
+        return $title && ! SystemSetting::where('key', self::REMOVED_PREFIX.$date->toDateString())->exists() ? new CalendarEvent([
             'title' => $title, 'type' => 'regular_holiday',
             'start_date' => $date->toDateString(), 'end_date' => $date->toDateString(),
             'scope_type' => 'campus', 'is_paid' => false,
         ]) : null;
+    }
+
+    public static function remove(string $date): ?SystemSetting
+    {
+        $title = self::DATES[(int) substr($date, 0, 4)][substr($date, 5)] ?? null;
+
+        return $title ? SystemSetting::firstOrCreate(['key' => self::REMOVED_PREFIX.$date], ['value' => $title]) : null;
     }
 
     public static function calendarRows(int $year): Collection

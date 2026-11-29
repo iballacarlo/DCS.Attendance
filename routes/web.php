@@ -133,6 +133,7 @@ Route::middleware(['auth', 'auth.session', SemesterWriteLock::class])->group(fun
     Route::post('school-calendar/events', [CalendarController::class, 'store'])->name('calendar.events.store')->middleware('role:admin');
     Route::put('school-calendar/events/{calendarEvent}', [CalendarController::class, 'update'])->name('calendar.events.update')->middleware('role:admin');
     Route::delete('school-calendar/events/{calendarEvent}', [CalendarController::class, 'destroy'])->name('calendar.events.destroy')->middleware('role:admin');
+    Route::delete('school-calendar/regular-holidays/{date}', [CalendarController::class, 'destroyRegularHoliday'])->where('date', '\d{4}-\d{2}-\d{2}')->name('calendar.regular-holidays.destroy')->middleware('role:admin');
     Route::get('leave', [LeaveController::class, 'index'])->name('leave.index');
     Route::post('leave', [LeaveController::class, 'store'])->name('leave.store')->middleware('role:faculty');
     Route::post('leave/{leaveRequest}/cancel', [LeaveController::class, 'cancel'])->name('leave.cancel')->middleware('role:faculty');

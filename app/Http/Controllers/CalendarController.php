@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CalendarEvent;
 use App\Models\Employee;
+use App\Models\SystemSetting;
 use App\Services\RegularHolidayService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -105,6 +106,21 @@ class CalendarController extends Controller
         return back()->with('success', "{$title} removed.");
     }
 
+    public function destroyRegularHoliday(Request $request, string $date)
+    {
+        $holiday = DB::transaction(function () use ($request, $date) {
+            $holiday = RegularHolidayService::remove($date);
+            abort_unless($holiday, 404);
+            if ($holiday->wasRecentlyCreated) {
+                $this->audit($request, 'calendar.preset_removed', $holiday, "Removed automatic holiday {$holiday->value} ({$date}).");
+            }
+
+            return $holiday;
+        });
+
+        return back()->with('success', "{$holiday->value} removed.");
+    }
+
     private function validateEvent(Request $request): array
     {
         return $request->validate([
@@ -127,10 +143,10 @@ class CalendarController extends Controller
         ]);
     }
 
-    private function audit(Request $request, string $action, CalendarEvent $event, string $description): void
+    private function audit(Request $request, string $action, CalendarEvent|SystemSetting $record, string $description): void
     {
         DB::table('audit_trails')->insert([
-            'action' => $action, 'table_name' => 'calendar_events', 'record_id' => $event->id,
+            'action' => $action, 'table_name' => $record->getTable(), 'record_id' => $record->id,
             'description' => $description." By user #{$request->user()->id}.", 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
