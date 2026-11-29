@@ -261,7 +261,7 @@ class AttendanceGenerationService
                 $index = $block['index'];
                 $before = $index > 0 ? min(900, max(0, (int) ($start->timestamp - Carbon::parse($day->toDateString().' '.$blocks[$index - 1]['end'], 'Asia/Manila')->timestamp) / 2)) : 900;
                 $after = $index + 1 < $blocks->count() ? min(900, max(0, (int) (Carbon::parse($day->toDateString().' '.$blocks[$index + 1]['start'], 'Asia/Manila')->timestamp - $end->timestamp) / 2)) : 900;
-                $pair = $this->pair($start, $end, $now, (int) $before, (int) $after, $seed, $block['target']);
+                $pair = $this->pair($start, $end, $now, (int) $before, (int) $after, $seed, $block['target'], classSession: true);
                 if ($pair) {
                     foreach ($retained as $log) {
                         if ($seconds($log->scheduled_end) <= $seconds($block['start']) && $log->time_out) {
@@ -273,7 +273,8 @@ class AttendanceGenerationService
                     }
                 }
                 if (! $pair || $pair['out']->timestamp - $pair['in']->timestamp < 120
-                    || abs($pair['in']->timestamp - $start->timestamp) > 900 || abs($pair['out']->timestamp - $end->timestamp) > 900) {
+                    || $pair['in']->timestamp - $start->timestamp > (15 + AttendanceCalculator::CLASS_IN_GRACE_MINUTES) * 60
+                    || $end->timestamp - $pair['out']->timestamp > (15 + AttendanceCalculator::CLASS_OUT_GRACE_MINUTES) * 60) {
                     $this->skip($result, 'Invalid or conflicting IN/OUT pair');
                     $rejected[] = $block['target'];
 
@@ -325,21 +326,25 @@ class AttendanceGenerationService
         return true;
     }
 
-    private function pair(Carbon $start, Carbon $end, Carbon $now, int $before, int $after, string $seed, string $key): ?array
+    private function pair(Carbon $start, Carbon $end, Carbon $now, int $before, int $after, string $seed, string $key, bool $classSession = false): ?array
     {
         $duration = $end->timestamp - $start->timestamp;
         if ($duration < 120 || $end->toDateString() !== $start->toDateString()) {
             return null;
         }
         $scenario = $this->pick($seed, $key.':scenario', 0, 99);
-        $maxPenalty = min(15, intdiv($duration - 120, 120));
+        $minuteBudget = intdiv($duration - 120, 120);
+        $inGrace = $classSession ? AttendanceCalculator::CLASS_IN_GRACE_MINUTES : 0;
+        $outGrace = $classSession ? AttendanceCalculator::CLASS_OUT_GRACE_MINUTES : 0;
+        $maxLate = min(15 + $inGrace, $minuteBudget);
+        $maxUndertime = min(15 + $outGrace, $minuteBudget);
         $in = $start->copy()->subSeconds($this->pick($seed, $key.':early', 0, min($before, (int) $start->secondsSinceMidnight())));
         $out = $end->copy()->addSeconds($this->pick($seed, $key.':extra', 0, min($after, (int) ($end->copy()->endOfDay()->timestamp - $end->timestamp), max(0, $now->timestamp - $end->timestamp))));
-        if ($maxPenalty > 0 && (($scenario >= 90 && $scenario < 93) || ($scenario >= 96 && $scenario < 98))) {
-            $in = $start->copy()->addMinutes($this->pick($seed, $key.':late', 1, $maxPenalty));
+        if ($maxLate > $inGrace && (($scenario >= 90 && $scenario < 93) || ($scenario >= 96 && $scenario < 98))) {
+            $in = $start->copy()->addMinutes($this->pick($seed, $key.':late', $inGrace + 1, $maxLate));
         }
-        if ($maxPenalty > 0 && $scenario >= 93 && $scenario < 98) {
-            $out = $end->copy()->subMinutes($this->pick($seed, $key.':undertime', 1, $maxPenalty));
+        if ($maxUndertime > $outGrace && $scenario >= 93 && $scenario < 98) {
+            $out = $end->copy()->subMinutes($this->pick($seed, $key.':undertime', $outGrace + 1, $maxUndertime));
         }
 
         return $out->gt($in) && $out->lte($now) ? ['in' => $in, 'out' => $out] : null;

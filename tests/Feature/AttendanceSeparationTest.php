@@ -175,6 +175,25 @@ class AttendanceSeparationTest extends TestCase
         $this->get('/entrance?date=2026-10-28')->assertInertia(fn (Assert $p) => $p->where('logs.data', fn ($rows) => collect($rows)->where('has_record', true)->count() === 1 && collect($rows)->where('has_record', true)->first()['time_in'] === '13:36:08'));
     }
 
+    public function test_live_school_taps_discard_fractional_shortfalls_before_saving(): void
+    {
+        $employee = $this->faculty();
+        $this->schedule($employee, '08:00', '10:00');
+        $guard = $this->guard();
+        $service = app(EntranceAttendanceService::class);
+        $service->record('RFID-ONE', 'IN', Carbon::parse('2026-10-05 08:00:00.999', 'Asia/Manila'), $guard->id);
+        $log = $service->record('RFID-ONE', 'OUT', Carbon::parse('2026-10-05 09:59:59.001', 'Asia/Manila'), $guard->id);
+        $this->assertSame('08:00:00', $log->time_in);
+        $this->assertSame('10:00:00', $log->time_out);
+
+        $this->admin();
+        $this->get('/entrance?date=2026-10-05&status=on_time')->assertInertia(fn (Assert $page) => $page
+            ->has('logs.data', 1)->where('logs.data.0.late_minutes_display', 0)->where('logs.data.0.undertime_minutes_display', 0));
+        $row = app(DtrService::class)->build($employee, '2026-10-05', '2026-10-05')['rows'][0];
+        $this->assertEquals(7200, $row['worked_seconds']);
+        $this->assertSame(0, $row['shortfall_minutes']);
+    }
+
     public function test_consultation_only_day_still_appears_in_dtr_without_class_hardware_taps(): void
     {
         $employee = $this->faculty();
@@ -208,10 +227,10 @@ class AttendanceSeparationTest extends TestCase
         $this->assertSame($employee->id, $report['faculty_breakdown'][0]['value']);
         $this->assertSame('DCIT 21', $report['subject_breakdown'][0]['value']);
         $this->assertSame(['expected' => 4, 'ended' => 3, 'complete' => 1, 'incomplete' => 1, 'missed' => 1,
-            'late' => 1, 'undertime' => 1, 'on_time' => 0, 'total_late_minutes' => 5, 'total_undertime_minutes' => 10,
+            'late' => 0, 'undertime' => 0, 'on_time' => 1, 'total_late_minutes' => 0, 'total_undertime_minutes' => 0,
             'excluded' => 0, 'completion_rate' => 33.3], $report['summary']);
-        $this->assertSame(5, $report['rows'][0]['late_minutes']);
-        $this->assertSame(10, $report['rows'][0]['early_departure_minutes']);
+        $this->assertSame(0, $report['rows'][0]['late_minutes']);
+        $this->assertSame(0, $report['rows'][0]['early_departure_minutes']);
         $this->assertSame('upcoming', $report['rows'][3]['status']);
         CalendarEvent::create(['title' => 'Suspension', 'type' => 'suspension', 'start_date' => '2026-10-05', 'end_date' => '2026-10-05', 'scope_type' => 'campus', 'is_paid' => false]);
         $excluded = app(ClassReportService::class)->build($filters);
@@ -248,7 +267,7 @@ class AttendanceSeparationTest extends TestCase
         $this->schedule($first, '15:00', '16:00', 'consultation');
         $onTime = $this->schedule($second);
         $excludedSchedule = $this->schedule($excluded);
-        foreach ([[$first, $late, '08:05:01', '09:49:59'], [$first, $incomplete, '10:05:00', null],
+        foreach ([[$first, $late, '08:20:01', '09:39:59'], [$first, $incomplete, '10:05:00', null],
             [$first, $future, '13:20:00', '13:40:00'], [$second, $onTime, '07:55:00', '10:03:00'],
             [$excluded, $excludedSchedule, '08:30:00', '09:00:00']] as [$employee, $schedule, $in, $out]) {
             AttendanceLog::create(['employee_id' => $employee->id, ...ClassAttendanceService::snapshot($schedule),
@@ -262,15 +281,15 @@ class AttendanceSeparationTest extends TestCase
         $report = app(ClassReportService::class)->build($filters);
         foreach (['expected' => 5, 'ended' => 4, 'complete' => 2, 'late' => 1, 'undertime' => 1,
             'on_time' => 1, 'missed' => 1, 'incomplete' => 1, 'excluded' => 1,
-            'total_late_minutes' => 6, 'total_undertime_minutes' => 11] as $key => $expected) {
+            'total_late_minutes' => 5, 'total_undertime_minutes' => 10] as $key => $expected) {
             $this->assertSame($expected, $report['summary'][$key], $key);
         }
         $this->assertSame(50.0, $report['summary']['completion_rate']);
         $faculty = $report['faculty_breakdown']->firstWhere('value', $first->id);
         $this->assertSame(1, $faculty['late']);
         $this->assertSame(1, $faculty['undertime']);
-        $this->assertSame(6, $faculty['total_late_minutes']);
-        $this->assertSame(11, $report['subject_breakdown'][0]['total_undertime_minutes']);
+        $this->assertSame(5, $faculty['total_late_minutes']);
+        $this->assertSame(10, $report['subject_breakdown'][0]['total_undertime_minutes']);
         $this->assertSame(1, $report['trend'][0]['late']);
         $filtered = app(ClassReportService::class)->build([...$filters, 'employee_id' => $second->id]);
         $this->assertSame(1, $filtered['summary']['on_time']);

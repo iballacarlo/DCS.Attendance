@@ -7,6 +7,7 @@ use App\Models\CalendarEvent;
 use App\Models\Employee;
 use App\Models\EntranceAttendance;
 use App\Models\User;
+use App\Services\AttendanceCalculator;
 use App\Services\AttendanceRecordService;
 use App\Services\ClassAttendanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -57,8 +58,10 @@ class AttendanceRecordStatusTest extends TestCase
     public function test_lists_show_and_filter_real_statuses_and_virtual_absences_without_changing_logs(string $path, string $model): void
     {
         $employee = $this->faculty();
-        foreach ([['05', '07:55', '10:05'], ['06', '08:05', '10:00'], ['07', '08:00', '09:50'],
-            ['08', '08:05', '09:50'], ['12', '08:00', null], ['13', '09:00', '08:00']] as [$day, $in, $out]) {
+        $late = $model === AttendanceLog::class ? '08:20' : '08:05';
+        $early = $model === AttendanceLog::class ? '09:40' : '09:50';
+        foreach ([['05', '07:55', '10:05'], ['06', $late, '10:00'], ['07', '08:00', $early],
+            ['08', $late, $early], ['12', '08:00', null], ['13', '09:00', '08:00']] as [$day, $in, $out]) {
             $this->record($model, $employee, '2026-10-'.$day, $in, $out);
         }
         $this->actingAs(User::factory()->create(['role' => 'admin']));
@@ -73,6 +76,44 @@ class AttendanceRecordStatusTest extends TestCase
                 && collect($rows)->every(fn ($row) => $row['attendance_date'] <= '2026-10-13')));
         $this->assertDatabaseCount($model === AttendanceLog::class ? 'attendance_logs' : 'entrance_attendances', 6);
         $this->assertDatabaseCount($model === AttendanceLog::class ? 'entrance_attendances' : 'attendance_logs', 0);
+    }
+
+    public function test_class_grace_boundaries_agree_in_records_and_reports(): void
+    {
+        $employee = $this->faculty();
+        $this->record(AttendanceLog::class, $employee, '2026-10-05', '08:15:59', '09:49:01');
+        $this->record(AttendanceLog::class, $employee, '2026-10-06', '08:16:00', '09:49:00');
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get('/attendance?cutoff_start=2026-10-01&status=complete')->assertInertia(fn (Assert $page) => $page
+            ->where('logs.data.0.attendance_status', 'late_undertime')
+            ->where('logs.data.0.late_minutes_display', 1)->where('logs.data.0.undertime_minutes_display', 1)
+            ->where('logs.data.1.attendance_status', 'on_time')
+            ->where('logs.data.1.late_minutes_display', 0)->where('logs.data.1.undertime_minutes_display', 0)
+            ->where('classReport.summary.on_time', 1)->where('classReport.summary.late', 1)->where('classReport.summary.undertime', 1)
+            ->where('classReport.summary.total_late_minutes', 1)->where('classReport.summary.total_undertime_minutes', 1));
+    }
+
+    public function test_class_grace_counts_only_full_minutes_beyond_both_boundaries(): void
+    {
+        $this->assertSame([0, 0], AttendanceCalculator::classPunctuality('08:15:59.999', '09:49:00.001', '08:00', '10:00'));
+        $this->assertSame([1, 1], AttendanceCalculator::classPunctuality('08:16:00.001', '09:48:59.999', '08:00', '10:00'));
+        $this->assertSame([5, 5], AttendanceCalculator::classPunctuality('08:20', '09:45', '08:00', '10:00'));
+    }
+
+    public function test_school_attendance_counts_only_full_minutes_with_no_grace_period(): void
+    {
+        $records = app(AttendanceRecordService::class);
+        $intervals = [[28800, 36000]];
+        $withinOneMinute = $records->classify('08:00:59', '09:59:01', $intervals, '2026-10-13');
+        $this->assertSame('on_time', $withinOneMinute['attendance_status']);
+        $this->assertSame(0, $withinOneMinute['late_minutes_display']);
+        $this->assertSame(0, $withinOneMinute['undertime_minutes_display']);
+
+        $oneMinutePast = $records->classify('08:01:00', '09:59:00', $intervals, '2026-10-13');
+        $this->assertSame('late_undertime', $oneMinutePast['attendance_status']);
+        $this->assertSame(1, $oneMinutePast['late_minutes_display']);
+        $this->assertSame(1, $oneMinutePast['undertime_minutes_display']);
     }
 
     #[DataProvider('flows')]

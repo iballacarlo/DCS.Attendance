@@ -72,8 +72,8 @@ class FacultyTodayScheduleTest extends TestCase
             $this->assertNull($item['late_minutes']);
             $this->assertNull($item['undertime_minutes']);
         } elseif ($in === '10:05') {
-            $this->assertSame(5, $item['late_minutes']);
-            $this->assertSame(40, $item['undertime_minutes']);
+            $this->assertSame(0, $item['late_minutes']);
+            $this->assertSame(30, $item['undertime_minutes']);
         }
         $this->assertDatabaseCount('attendance_logs', $record ? 1 : 0);
         $this->assertDatabaseCount('entrance_attendances', 0);
@@ -179,7 +179,7 @@ class FacultyTodayScheduleTest extends TestCase
             ->where('entrance.0.attendance_date', '2026-10-12')
             ->where('scheduleView.date', '2026-10-05')->has('scheduleView.items', 1)
             ->where('scheduleView.items.0.subject', 'OLD SUBJECT')->where('scheduleView.items.0.status', 'finished')
-            ->where('scheduleView.items.0.late_minutes', 5)->where('scheduleView.items.0.undertime_minutes', 10)
+            ->where('scheduleView.items.0.late_minutes', 0)->where('scheduleView.items.0.undertime_minutes', 0)
             ->where('scheduleView.summary.finished', 1));
         $this->get('/?schedule_date=2026-10-19')->assertInertia(fn (Assert $p) => $p
             ->where('scheduleView.items.0.status', 'upcoming')->where('scheduleView.items.0.is_current', false));
@@ -241,7 +241,7 @@ class FacultyTodayScheduleTest extends TestCase
         $this->travelTo(Carbon::parse('2026-10-05 10:59', 'Asia/Manila'));
         $this->assertSame('OUT', $hardware->record($employee, 'rfid', Carbon::now('Asia/Manila'))['action']);
         $this->get('/')->assertInertia(fn (Assert $p) => $p->where('todaySchedule.0.status', 'finished')
-            ->where('todaySchedule.0.time_out', '10:59:00')->where('todaySchedule.0.undertime_minutes', 1)
+            ->where('todaySchedule.0.time_out', '10:59:00')->where('todaySchedule.0.undertime_minutes', 0)
             ->where('todayScheduleSummary.finished', 1)->where('presentToday', 0));
         $this->assertDatabaseCount('entrance_attendances', 0);
     }

@@ -5,17 +5,33 @@
 .entrance-kiosk .form-grid { padding: 8px 0; }
 .entrance-kiosk input, .entrance-kiosk select { min-height: 48px; }
 .panel .table-wrap { max-width: 100%; }
-.attendance-room-sessions .panel-heading { align-items: flex-end; }
-.attendance-room-sessions .panel-heading > div { min-width: 0; }
-.attendance-room-sessions .panel-heading p { margin: 5px 0 0; color: var(--ui-muted); }
-.attendance-room-sessions .panel-heading label, .attendance-room-table-controls label { display: grid; gap: 5px; min-width: 180px; margin: 0; }
-.attendance-room-sessions .panel-heading select, .attendance-room-table-controls select { min-height: 42px; }
-.attendance-room-table-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; color: var(--ui-muted); font-size: 12px; }
+.attendance-room-filters { margin-bottom: 16px; }
+.attendance-room-empty { margin: 0; padding: 12px 0; color: var(--ui-muted); }
+.attendance-room-table-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--ui-muted); font-size: 12px; }
+.attendance-room-table-controls label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.attendance-room-table-controls select { width: auto; }
+.attendance-room-table-controls .session-pagination { margin: 0; }
 .attendance-room-table caption { padding: 12px 14px; background: color-mix(in srgb, var(--ui-accent) 10%, var(--ui-paper)); color: var(--ui-ink); text-align: left; font-weight: 700; }
-.report-absent-panel .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.report-absent-panel .panel-heading h2 { margin: 0; }
-.report-absent-panel .panel-heading p { margin: 5px 0 0; color: var(--ui-muted); }
-.report-absent-panel .panel-heading > strong { min-width: 40px; padding: 8px 12px; border-radius: 999px; background: #fde8e8; color: #a61b1b; text-align: center; }
+.attendance-room-times span { display: block; white-space: nowrap; }
+.room-attendance-views, .room-timetable-navigation { display: flex; flex-wrap: wrap; gap: 8px; }
+#workspace .room-attendance-views button[aria-pressed='true'] { background: var(--ui-green) !important; color: var(--ui-paper) !important; border-color: var(--ui-green) !important; }
+.room-timetable-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.room-timetable-toolbar h3, .room-timetable-toolbar p { margin: 0; }
+.room-timetable-toolbar p { color: var(--ui-muted); font-size: 13px; }
+.room-timetable-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--ui-line); border-radius: 8px; }
+.room-timetable-grid { --room-hour-height: 7rem; display: grid; width: max-content; min-width: 100%; }
+.room-timetable-header { display: grid; align-content: center; min-height: 52px; padding: 6px; background: var(--ui-surface); border-inline-end: 1px solid var(--ui-line); text-align: center; }
+.room-timetable-header time { color: var(--ui-muted); font-size: 12px; }
+.room-timetable-times { background: var(--ui-surface); border-inline-end: 1px solid var(--ui-line); }
+.room-timetable-times span { display: grid; place-items: center; height: var(--room-hour-height); box-sizing: border-box; padding: 4px; border-top: 1px solid var(--ui-line); color: var(--ui-muted); font-size: 11px; text-align: center; }
+.room-timetable-day { position: relative; height: calc(var(--room-hours) * var(--room-hour-height)); border-inline-end: 1px solid var(--ui-line); background: repeating-linear-gradient(to bottom, var(--ui-line) 0 1px, transparent 1px var(--room-hour-height)); }
+.room-timetable-block { position: absolute; display: flex; flex-direction: column; justify-content: safe center; box-sizing: border-box; overflow: auto; padding: 1px 4px; border: 1px solid var(--ui-line); background: var(--ui-soft-green); color: var(--ui-ink); font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.room-timetable-taps { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; font-weight: 600; }
+.room-timetable-taps > span { white-space: nowrap; }
+.attendance-disclosure > summary { cursor: pointer; font-weight: 700; }
+.attendance-disclosure > summary span { margin-inline-start: 8px; color: var(--ui-muted); font-size: 12px; font-weight: 500; }
+.attendance-disclosure-content { margin-top: 16px; min-width: 0; }
+.attendance-records-links { margin-bottom: 12px; }
 .absent-session-details summary { color: var(--ui-green); cursor: pointer; font-weight: 650; }
 .absent-session-details ul { display: grid; gap: 5px; margin: 8px 0 0; padding-left: 18px; color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
 

@@ -9,6 +9,32 @@ use Illuminate\Support\Carbon;
 
 class AttendanceCalculator
 {
+    public const CLASS_IN_GRACE_MINUTES = 15;
+
+    public const CLASS_OUT_GRACE_MINUTES = 10;
+
+    /** @return array{0: ?int, 1: ?int} */
+    public static function classPunctuality(?string $in, ?string $out, ?string $start, ?string $end): array
+    {
+        return [
+            self::minutesBeyondGrace($start, $in, self::CLASS_IN_GRACE_MINUTES),
+            self::minutesBeyondGrace($out, $end, self::CLASS_OUT_GRACE_MINUTES),
+        ];
+    }
+
+    private static function minutesBeyondGrace(?string $from, ?string $to, int $graceMinutes): ?int
+    {
+        if (! $from || ! $to) {
+            return null;
+        }
+
+        $start = Carbon::parse('2000-01-01 '.$from, 'Asia/Manila');
+        $end = Carbon::parse('2000-01-01 '.$to, 'Asia/Manila');
+        $excessSeconds = max(0, (int) ($start->diffInSeconds($end) - $graceMinutes * 60));
+
+        return intdiv($excessSeconds, 60);
+    }
+
     public static function recalculate(AttendanceLog $log): void
     {
         if ($log->is_legacy) {

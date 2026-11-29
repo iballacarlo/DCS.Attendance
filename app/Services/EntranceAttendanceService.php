@@ -69,7 +69,9 @@ class EntranceAttendanceService
             if (! $log || $log->time_out || $at->format('H:i:s') <= $log->time_in) {
                 throw ValidationException::withMessages(['action' => 'Record IN first, then a later OUT on the same day. Completed records cannot be overwritten.']);
             }
-            $log->update(['time_out' => $at->format('H:i:s'), 'out_recorded_by' => $actorId]);
+            // Persist whole seconds without converting a fractional early OUT into a full second.
+            $out = $at->copy()->ceilSecond()->min($at->copy()->endOfDay());
+            $log->update(['time_out' => $out->format('H:i:s'), 'out_recorded_by' => $actorId]);
 
             return $log->fresh();
         });

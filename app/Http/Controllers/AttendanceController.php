@@ -15,6 +15,7 @@ use App\Services\SemesterScheduleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
@@ -23,6 +24,7 @@ class AttendanceController extends Controller
     public function index(Request $request, AttendanceRecordService $records, ClassReportService $reports)
     {
         $faculty = $request->user()->role === 'faculty';
+        $admin = $request->user()->role === 'admin';
         $termSelection = SemesterScheduleService::selection($request);
         $filters = $request->validate([
             'page' => ['nullable', 'integer', 'min:1'], 'per_page' => ['nullable', 'integer', 'in:10,25,50'],
@@ -31,6 +33,14 @@ class AttendanceController extends Controller
             'status' => ['nullable', 'in:'.AttendanceRecordService::FILTERS], 'method' => ['nullable', 'in:rfid,fingerprint,manual'],
             'room_id' => ['nullable', 'integer', 'exists:rooms,id'], 'week_start' => ['nullable', 'date_format:Y-m-d'],
         ]);
+        if ($admin) {
+            $filters += $request->validate([
+                'room_week_start' => ['nullable', 'date_format:Y-m-d'],
+                'room_schedule_room' => ['nullable', Rule::when($request->input('room_schedule_room') !== 'unassigned', [
+                    'integer', Rule::exists('rooms', 'id')->where('is_active', true),
+                ])],
+            ]);
+        }
         unset($filters['page']);
         $filters['per_page'] = (int) ($filters['per_page'] ?? 10);
         [$start, $end] = CutoffService::range($filters['cutoff_start'] ?? null, $termSelection);
@@ -75,10 +85,25 @@ class AttendanceController extends Controller
             ? ['rows' => []]
             : $reports->build(['start_date' => $weekStart->toDateString(), 'end_date' => $weekStart->copy()->addDays(5)->toDateString(),
                 'employee_id' => $faculty ? $request->user()->employee_id : $filters['employee_id'], 'room_id' => $filters['room_id'] ?: null]);
-        $classReport = $request->user()->role === 'admin'
+        $classReport = $admin
             ? $reports->build(['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(),
                 'term_id' => $termSelection, 'employee_id' => $filters['employee_id'] ?: null])
             : null;
+        $roomWeekRows = [];
+        if ($admin) {
+            $roomWeek = Carbon::parse($filters['room_week_start'] ?? now('Asia/Manila'), 'Asia/Manila')->startOfWeek(Carbon::MONDAY);
+            $filters['room_week_start'] = $roomWeek->toDateString();
+            $room = (string) ($filters['room_schedule_room'] ?? '');
+            $filters['room_schedule_room'] = $room;
+            if ($room !== '') {
+                $unassigned = $room === 'unassigned';
+                $roomReport = $reports->build([
+                    'start_date' => $filters['room_week_start'], 'end_date' => $roomWeek->copy()->addDays(5)->toDateString(),
+                    'term_id' => $termSelection, 'room_id' => $unassigned ? null : (int) $room,
+                ]);
+                $roomWeekRows = $unassigned ? $roomReport['rows']->whereNull('room_id')->values() : $roomReport['rows'];
+            }
+        }
 
         return Inertia::render('Attendance/Index', [
             'employees' => $faculty ? [] : Employee::with('schedules')->where('status', 'active')->orderBy('last_name')->get(),
@@ -88,6 +113,7 @@ class AttendanceController extends Controller
             'weekly' => $weekly,
             'weeklyFacultyRequired' => $weeklyFacultyRequired,
             'classReport' => $classReport,
+            'roomWeekRows' => $roomWeekRows,
         ]);
     }
 

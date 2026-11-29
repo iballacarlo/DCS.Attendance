@@ -93,11 +93,17 @@ class AttendanceGeneratorRecordsTest extends TestCase
                 $preview = $this->service($draw)->preview($this->filters($mode, $employee), 'distribution');
                 $counts['absent'] += $preview['absent'];
                 foreach ($preview['samples'] as $sample) {
-                    $late = $sample['time_in'] > '08:00:00';
-                    $under = $sample['time_out'] < ($mode === 'class' && $sample['time_in'] < '12:00:00' ? '10:00:00' : '16:00:00');
-                    if ($mode === 'class' && $sample['time_in'] >= '12:00:00') {
-                        $late = $sample['time_in'] > '14:00:00';
-                    }
+                    $morningClass = $mode === 'class' && $sample['time_in'] < '12:00:00';
+                    $late = $sample['time_in'] > match (true) {
+                        $morningClass => '08:15:00',
+                        $mode === 'class' => '14:15:00',
+                        default => '08:00:00',
+                    };
+                    $under = $sample['time_out'] < match (true) {
+                        $morningClass => '09:50:00',
+                        $mode === 'class' => '15:50:00',
+                        default => '16:00:00',
+                    };
                     $counts[$late ? ($under ? 'both' : 'late') : ($under ? 'undertime' : 'on_time')]++;
                 }
             }

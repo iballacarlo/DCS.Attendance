@@ -151,7 +151,7 @@ class RoomAwareClassAttendanceService
         if ($open->room_released_at) {
             return $this->result('FOR REVIEW', 'This missing OUT was released for the next class. Ask the administrator to correct it.', $open, $room);
         }
-        $available = Carbon::parse($date.' '.$open->scheduled_end, 'Asia/Manila')->subMinutes(10);
+        $available = Carbon::parse($date.' '.$open->scheduled_end, 'Asia/Manila')->subMinutes(AttendanceCalculator::CLASS_OUT_GRACE_MINUTES);
         if ($now->lt($available)) {
             return [...$this->result('WAIT', 'Class OUT is available 10 minutes before the scheduled end.', $open, $room),
                 'time' => $available->format('h:i A'), 'available_at' => $available->format('h:i A'),

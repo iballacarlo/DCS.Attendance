@@ -25,15 +25,18 @@ class DtrService
             $log = $scheduled > 0 ? $log : null;
             $complete = $log && $log->time_in && $log->time_out;
             $seconds = 0;
+            $shortfall = null;
             if ($complete) {
-                $in = Carbon::parse('2000-01-01 '.$log->time_in)->secondsSinceMidnight();
-                $out = Carbon::parse('2000-01-01 '.$log->time_out)->secondsSinceMidnight();
+                $in = DailyScheduleService::wholeTapSeconds($log->time_in);
+                $out = DailyScheduleService::wholeTapSeconds($log->time_out, departure: true);
                 foreach ($intervals as [$from, $to]) {
                     $seconds += max(0, min($out, $to) - max($in, $from));
                 }
+                $shortfall = $out > $in
+                    ? array_sum(DailyScheduleService::punctualityMinutes($in, $out, $intervals))
+                    : intdiv((int) $scheduled, 60);
             }
             $computed = $complete && $scheduled > 0;
-            $shortfall = $computed ? (int) round(max(0, $scheduled - $seconds) / 60, 0, PHP_ROUND_HALF_UP) : null;
             $leave = $scheduled > 0 ? LeaveService::approvedLeaveFor($employee, $date) : null;
             $event = $scheduled > 0 ? SchoolCalendarService::eventFor($employee, $date) : null;
             $label = $intervals ? Carbon::today()->startOfDay()->addSeconds($intervals[0][0])->format('g:i A').'-'.Carbon::today()->startOfDay()->addSeconds($intervals[count($intervals) - 1][1])->format('g:i A') : null;

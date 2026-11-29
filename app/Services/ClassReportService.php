@@ -63,15 +63,14 @@ class ClassReportService
                     $begun = Carbon::parse($date->toDateString().' '.$session['start'], 'Asia/Manila')->lte($now);
                     $complete = $log && $log->time_in && $log->time_out;
                     $status = $excluded ? 'excluded' : ($complete ? 'complete' : ($ended ? ($log ? 'incomplete' : 'missed') : ($begun ? 'in_progress' : 'upcoming')));
-                    $difference = fn ($a, $b) => max(0, (int) ceil((Carbon::parse($date->toDateString().' '.$a, 'Asia/Manila')->timestamp - Carbon::parse($date->toDateString().' '.$b, 'Asia/Manila')->timestamp) / 60));
+                    [$late, $undertime] = AttendanceCalculator::classPunctuality($log?->time_in, $log?->time_out, $session['start'], $session['end']);
                     $rows->push(['key' => $employee->id.'-'.$date->toDateString().'-'.$session['schedule_id'].'-'.($log?->id ?? 'expected'),
                         'log_id' => $log?->id,
                         'employee_id' => $employee->id, 'faculty' => $historicalEmployee->full_name, 'academic_term_id' => $term?->id, 'term_label' => $term?->label ?? 'Legacy / Unassigned', 'date' => $date->toDateString(),
                         'subject' => $session['subject'], 'section' => $session['section'], 'class_mode' => $session['class_mode'], 'room_id' => $session['room_id'], 'room' => $session['room'],
                         'school_attendance_warning' => (bool) ($log?->school_attendance_warning),
                         'scheduled_start' => $session['start'], 'scheduled_end' => $session['end'], 'time_in' => $log?->time_in, 'time_out' => $log?->time_out,
-                        'late_minutes' => $log?->time_in ? $difference($log->time_in, $session['start']) : null,
-                        'early_departure_minutes' => $log?->time_out ? $difference($session['end'], $log->time_out) : null,
+                        'late_minutes' => $late, 'early_departure_minutes' => $undertime,
                         'status' => $status, 'exclusion' => $excluded, 'ended' => $ended]);
                 }
             }

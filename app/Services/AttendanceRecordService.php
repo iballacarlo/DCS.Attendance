@@ -12,7 +12,7 @@ class AttendanceRecordService
 {
     public const FILTERS = 'on_time,late,undertime,late_undertime,absent,for_review,checked_in,awaiting_in,upcoming,not_required,not_scheduled,present,complete,incomplete';
 
-    public function classify(?string $in, ?string $out, array $intervals, string $date, ?string $exclusion = null): array
+    public function classify(?string $in, ?string $out, array $intervals, string $date, ?string $exclusion = null, ?array $classPunctuality = null): array
     {
 
         $now = Carbon::now('Asia/Manila');
@@ -41,11 +41,14 @@ class AttendanceRecordService
 
         } elseif ($in && $out) {
 
-            // Count only scheduled minutes, excluding lunch and schedule gaps.
-
-            $late = (int) ceil(array_sum(array_map(fn ($i) => max(0, min($seconds($in), $i[1]) - $i[0]), $intervals)) / 60);
-
-            $under = (int) ceil(array_sum(array_map(fn ($i) => max(0, $i[1] - max($seconds($out), $i[0])), $intervals)) / 60);
+            if ($classPunctuality !== null) {
+                [$late, $under] = $classPunctuality;
+            } else {
+                // School attendance counts only scheduled minutes, excluding gaps.
+                $arrival = DailyScheduleService::wholeTapSeconds($in);
+                $departure = DailyScheduleService::wholeTapSeconds($out, departure: true);
+                [$late, $under] = DailyScheduleService::punctualityMinutes($arrival, $departure, $intervals);
+            }
 
             $status = $late > 0 ? ($under > 0 ? 'late_undertime' : 'late') : ($under > 0 ? 'undertime' : 'on_time');
 
@@ -96,7 +99,10 @@ class AttendanceRecordService
 
             $intervals = $this->classInterval($log->scheduled_start, $log->scheduled_end);
 
-            return [...$log->toArray(), 'employee' => $this->identity(SemesterScheduleService::profile($log->employee, $date)), ...$this->classify($log->time_in, $log->time_out, $intervals, $date, $session['exclusion'] ?? null), 'has_record' => true];
+            $punctuality = AttendanceCalculator::classPunctuality($log->time_in, $log->time_out, $log->scheduled_start, $log->scheduled_end);
+            $state = $this->classify($log->time_in, $log->time_out, $intervals, $date, $session['exclusion'] ?? null, $punctuality);
+
+            return [...$log->toArray(), 'employee' => $this->identity(SemesterScheduleService::profile($log->employee, $date)), ...$state, 'has_record' => true];
 
         });
 

@@ -67,8 +67,9 @@ class EntranceAttendanceController extends Controller
         $at = ! empty($data['occurred_at']) ? Carbon::createFromFormat('Y-m-d\TH:i', $data['occurred_at'], 'Asia/Manila')->second(0) : Carbon::now('Asia/Manila');
         $log = $service->recordAutomatically($data['identifier'], $at, $request->user()->id, $data['expected_action']);
         $action = $log->time_out ? 'OUT' : 'IN';
+        $recordedAt = Carbon::parse($log->attendance_date.' '.($log->time_out ?? $log->time_in), 'Asia/Manila');
 
-        return redirect()->route('entrance.kiosk')->with('success', 'School '.$action.' recorded for '.$log->employee->full_name.' at '.$at->format('g:i A, M j, Y').'.');
+        return redirect()->route('entrance.kiosk')->with('success', 'School '.$action.' recorded for '.$log->employee->full_name.' at '.$recordedAt->format('g:i A, M j, Y').'.');
     }
 
     public function preview(Request $request, EntranceAttendanceService $service)

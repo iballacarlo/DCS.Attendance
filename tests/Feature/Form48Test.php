@@ -151,4 +151,15 @@ class Form48Test extends TestCase
         $this->assertSame(8.0, $row['margin_hours']);
         $this->assertSame(0, $row['shortfall_minutes']);
     }
+
+    public function test_dtr_does_not_combine_subminute_arrival_and_departure_shortfalls(): void
+    {
+        $employee = $this->faculty();
+        $block = $this->block($employee, '08:00', '10:00');
+        $this->log($employee, $block, '08:00:59.999', '09:59:00.001');
+        $row = app(DtrService::class)->build($employee, '2026-10-05', '2026-10-05')['rows'][0];
+
+        $this->assertEquals(7082, $row['worked_seconds']);
+        $this->assertSame(0, $row['shortfall_minutes']);
+    }
 }

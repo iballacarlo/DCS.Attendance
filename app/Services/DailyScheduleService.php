@@ -7,6 +7,27 @@ use Illuminate\Support\Carbon;
 
 class DailyScheduleService
 {
+    public static function wholeTapSeconds(string $time, bool $departure = false): int
+    {
+        $seconds = Carbon::parse('2000-01-01 '.$time, 'Asia/Manila')->secondsSinceMidnight();
+
+        // Round toward worked time so a fractional shortfall contributes zero seconds.
+        return $departure ? (int) ceil($seconds) : (int) floor($seconds);
+    }
+
+    /** @return array{0: int, 1: int} */
+    public static function punctualityMinutes(int $arrival, int $departure, array $intervals): array
+    {
+        $late = 0;
+        $undertime = 0;
+        foreach ($intervals as [$start, $end]) {
+            $late += max(0, min($arrival, $end) - $start);
+            $undertime += max(0, $end - max($departure, $start));
+        }
+
+        return [intdiv((int) $late, 60), intdiv((int) $undertime, 60)];
+    }
+
     // Seconds since midnight keep snapshots independent of later schedule edits.
     public static function snapshot(Employee $employee, Carbon $date): array
     {
