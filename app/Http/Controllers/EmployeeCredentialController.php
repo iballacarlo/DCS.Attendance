@@ -174,7 +174,8 @@ class EmployeeCredentialController extends Controller
     {
         $expired = $this->enrollmentHasExpired($enrollment);
         if (in_array($enrollment->status, ['pending', 'processing'], true) && $expired) {
-            $enrollment->update(['status' => 'expired', 'message' => 'The registration request expired.']);
+            HardwareEnrollment::whereKey($enrollment->id)->whereIn('status', ['pending', 'processing'])
+                ->update(['status' => 'expired', 'message' => 'The registration request expired.']);
         }
     }
 

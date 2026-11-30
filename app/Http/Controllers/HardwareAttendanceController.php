@@ -240,9 +240,9 @@ class HardwareAttendanceController extends Controller
             return response()->json(['ok' => false, 'message' => 'This enrollment is assigned to another terminal.'], 409);
         }
 
-        $expired = $this->enrollmentHasExpired($enrollment);
-        if (in_array($enrollment->status, ['pending', 'processing'], true) && $expired) {
-            $enrollment->update(['status' => 'expired', 'message' => 'The registration request expired.']);
+        if (in_array($enrollment->status, ['pending', 'processing'], true) && $this->enrollmentHasExpired($enrollment)) {
+            HardwareEnrollment::whereKey($enrollment->id)->whereIn('status', ['pending', 'processing'])
+                ->update(['status' => 'expired', 'message' => 'The registration request expired.']);
         }
 
         // Return the current row after any expiry transition.  This prevents a
@@ -281,6 +281,15 @@ class HardwareAttendanceController extends Controller
             'message' => ['nullable', 'string', 'max:255'],
         ]);
 
+        return DB::transaction(function () use ($data, $enrollment) {
+            $locked = HardwareEnrollment::query()->lockForUpdate()->findOrFail($enrollment->id);
+
+            return $this->saveEnrollmentResult($locked, $data);
+        }, 3);
+    }
+
+    private function saveEnrollmentResult(HardwareEnrollment $enrollment, array $data)
+    {
         // A device may retry after the server saved a result but its reply was lost.
         if ($enrollment->status === 'completed' && $data['status'] === 'completed'
             && $enrollment->identifier === strtoupper($data['identifier'])) {
@@ -291,9 +300,13 @@ class HardwareAttendanceController extends Controller
             ]);
         }
 
-        $expired = $this->enrollmentHasExpired($enrollment);
-        if (! in_array($enrollment->status, ['pending', 'processing'], true) || $expired) {
-            return response()->json(['ok' => false, 'message' => 'Enrollment is no longer active.'], 409);
+        $active = in_array($enrollment->status, ['pending', 'processing'], true);
+        if (! $active || $this->enrollmentHasExpired($enrollment)) {
+            return response()->json([
+                'ok' => false,
+                'status' => $active ? 'expired' : $enrollment->status,
+                'message' => $enrollment->message ?: 'Enrollment is no longer active.',
+            ], 409);
         }
 
         $currentCredentialId = $enrollment->method === 'rfid'
@@ -317,19 +330,17 @@ class HardwareAttendanceController extends Controller
                 return response()->json(['ok' => false, 'message' => 'The device confirmed a different fingerprint identifier.'], 422);
             }
 
-            DB::transaction(function () use ($enrollment) {
-                $enrollment->employee->fingerprintTemplates()
-                    ->where('fingerprint_code', $enrollment->current_identifier)
-                    ->delete();
-                $enrollment->update([
-                    'identifier' => $enrollment->current_identifier,
-                    'status' => 'completed',
-                    'message' => 'Fingerprint unlinked successfully.',
-                    'completed_at' => now(),
-                ]);
-                $this->auditCredential($enrollment, 'credential.unlinked',
-                    "Fingerprint {$enrollment->current_identifier} unlinked from {$enrollment->employee->full_name} after sensor confirmation.");
-            });
+            $enrollment->employee->fingerprintTemplates()
+                ->where('fingerprint_code', $enrollment->current_identifier)
+                ->delete();
+            $enrollment->update([
+                'identifier' => $enrollment->current_identifier,
+                'status' => 'completed',
+                'message' => 'Fingerprint unlinked successfully.',
+                'completed_at' => now(),
+            ]);
+            $this->auditCredential($enrollment, 'credential.unlinked',
+                "Fingerprint {$enrollment->current_identifier} unlinked from {$enrollment->employee->full_name} after sensor confirmation.");
 
             return response()->json([
                 'ok' => true,
@@ -356,36 +367,34 @@ class HardwareAttendanceController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($data, $enrollment) {
-            if ($enrollment->method === 'rfid') {
-                $credential = $enrollment->employee->rfidCards()->firstOrNew();
-                $credential->fill([
-                    'rfid_uid' => strtoupper($data['identifier']),
-                    'status' => 'active',
-                    'registered_at' => now(),
-                ])->save();
-            } else {
-                $credential = $enrollment->employee->fingerprintTemplates()->firstOrNew();
-                $credential->fill([
-                    'fingerprint_code' => strtoupper($data['identifier']),
-                    'finger_label' => $enrollment->finger_label ?: 'Primary finger',
-                    'status' => 'active',
-                    'registered_at' => now(),
-                ])->save();
-            }
+        if ($enrollment->method === 'rfid') {
+            $credential = $enrollment->employee->rfidCards()->firstOrNew();
+            $credential->fill([
+                'rfid_uid' => strtoupper($data['identifier']),
+                'status' => 'active',
+                'registered_at' => now(),
+            ])->save();
+        } else {
+            $credential = $enrollment->employee->fingerprintTemplates()->firstOrNew();
+            $credential->fill([
+                'fingerprint_code' => strtoupper($data['identifier']),
+                'finger_label' => $enrollment->finger_label ?: 'Primary finger',
+                'status' => 'active',
+                'registered_at' => now(),
+            ])->save();
+        }
 
-            $enrollment->update([
-                'identifier' => strtoupper($data['identifier']),
-                'status' => 'completed',
-                'message' => 'Credential registered successfully.',
-                'completed_at' => now(),
-            ]);
-            $action = $enrollment->current_identifier ? 'credential.replaced' : 'credential.registered';
-            $description = $enrollment->current_identifier
-                ? "{$enrollment->method} {$enrollment->current_identifier} replaced with ".strtoupper($data['identifier'])." for {$enrollment->employee->full_name}."
-                : "{$enrollment->method} ".strtoupper($data['identifier'])." registered for {$enrollment->employee->full_name}.";
-            $this->auditCredential($enrollment, $action, $description);
-        });
+        $enrollment->update([
+            'identifier' => strtoupper($data['identifier']),
+            'status' => 'completed',
+            'message' => 'Credential registered successfully.',
+            'completed_at' => now(),
+        ]);
+        $action = $enrollment->current_identifier ? 'credential.replaced' : 'credential.registered';
+        $description = $enrollment->current_identifier
+            ? "{$enrollment->method} {$enrollment->current_identifier} replaced with ".strtoupper($data['identifier'])." for {$enrollment->employee->full_name}."
+            : "{$enrollment->method} ".strtoupper($data['identifier'])." registered for {$enrollment->employee->full_name}.";
+        $this->auditCredential($enrollment, $action, $description);
 
         return response()->json([
             'ok' => true,

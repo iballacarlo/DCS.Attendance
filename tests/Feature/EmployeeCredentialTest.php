@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AttendanceDevice;
 use App\Models\Employee;
 use App\Models\FacultyRank;
 use App\Models\HardwareEnrollment;
@@ -14,6 +15,14 @@ use Tests\TestCase;
 class EmployeeCredentialTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function enrollmentTerminal(): AttendanceDevice
+    {
+        $device = AttendanceDevice::create(['code' => 'TERM-ENROLLMENT', 'name' => 'Terminal', 'is_active' => true]);
+        $this->withHeader('X-Device-Code', $device->code);
+
+        return $device;
+    }
 
     public function test_hardware_can_observe_cancelled_and_expired_enrollments(): void
     {
@@ -58,6 +67,41 @@ class EmployeeCredentialTest extends TestCase
         );
     }
 
+    public function test_admin_cancellation_stops_both_terminal_enrollments_and_rejects_late_results(): void
+    {
+        config(['services.hardware.api_key' => 'device-secret']);
+        $employee = $this->employee();
+        $employee->rfidCards()->create(['rfid_uid' => 'AABBCCDD', 'status' => 'active']);
+        $employee->fingerprintTemplates()->create(['fingerprint_code' => 'FP-1', 'finger_label' => 'Right index', 'status' => 'active']);
+        $device = AttendanceDevice::create(['code' => 'TERM-CANCEL', 'name' => 'Terminal', 'is_active' => true]);
+        $headers = ['X-Hardware-Key' => 'device-secret', 'X-Device-Code' => $device->code];
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        for ($poll = 0; $poll < 30; $poll++) {
+            $this->getJson('/api/hardware/enrollment', $headers)->assertNoContent();
+        }
+
+        foreach (['rfid' => '11223344', 'fingerprint' => 'FP-2'] as $method => $identifier) {
+            $id = $this->postJson(route('employees.credentials.enrollments.store', $employee), [
+                'method' => $method, 'finger_label' => 'Right index', 'attendance_device_id' => $device->id,
+            ])->assertCreated()->json('id');
+            $statusUrl = "/api/hardware/enrollments/{$id}/status";
+            $resultUrl = "/api/hardware/enrollments/{$id}/result";
+            $this->getJson('/api/hardware/enrollment', $headers)->assertOk()->assertJsonPath('id', (string) $id);
+            $this->getJson($statusUrl, $headers)->assertOk()->assertJsonPath('status', 'processing');
+
+            $this->deleteJson(route('employees.credentials.enrollments.destroy', [$employee, $id]))
+                ->assertOk()->assertJsonPath('status', 'cancelled')->assertJsonPath('message', 'Cancelled by administrator.');
+            $this->getJson($statusUrl, $headers)->assertOk()->assertJsonPath('status', 'cancelled');
+            $this->postJson($resultUrl, ['status' => 'completed', 'identifier' => $identifier], $headers)
+                ->assertConflict()->assertJsonPath('status', 'cancelled')->assertJsonPath('message', 'Cancelled by administrator.');
+            $this->postJson($resultUrl, ['status' => 'failed', 'message' => 'Scan timed out.'], $headers)
+                ->assertConflict()->assertJsonPath('status', 'cancelled');
+            $this->getJson('/api/hardware/enrollment', $headers)->assertNoContent();
+        }
+        $this->assertSame('AABBCCDD', $employee->rfidCards()->sole()->rfid_uid);
+        $this->assertSame('FP-1', $employee->fingerprintTemplates()->sole()->fingerprint_code);
+    }
+
     public function test_admin_can_reregister_an_existing_rfid_card(): void
     {
         $employee = $this->employee();
@@ -83,12 +127,14 @@ class EmployeeCredentialTest extends TestCase
     public function test_esp32_can_complete_an_rfid_enrollment_request(): void
     {
         config(['services.hardware.api_key' => 'device-secret']);
+        $device = $this->enrollmentTerminal();
         $employee = $this->employee();
         $admin = User::factory()->create(['role' => 'admin']);
 
         $start = $this->actingAs($admin)
             ->postJson(route('employees.credentials.enrollments.store', $employee), [
                 'method' => 'rfid',
+                'attendance_device_id' => $device->id,
             ])
             ->assertCreated()
             ->json();
@@ -117,13 +163,15 @@ class EmployeeCredentialTest extends TestCase
     public function test_hardware_cannot_assign_a_duplicate_credential(): void
     {
         config(['services.hardware.api_key' => 'device-secret']);
+        $device = $this->enrollmentTerminal();
         $firstEmployee = $this->employee();
         $firstEmployee->rfidCards()->create(['rfid_uid' => 'TAKEN-CARD', 'status' => 'active']);
         $secondEmployee = $this->employee('COS-9002');
         $admin = User::factory()->create(['role' => 'admin']);
 
         $enrollmentId = $this->actingAs($admin)
-            ->postJson(route('employees.credentials.enrollments.store', $secondEmployee), ['method' => 'rfid'])
+            ->postJson(route('employees.credentials.enrollments.store', $secondEmployee), ['method' => 'rfid', 'attendance_device_id' => $device->id])
+            ->assertCreated()
             ->json('id');
 
         $this->withHeader('X-Hardware-Key', 'device-secret')
@@ -140,6 +188,7 @@ class EmployeeCredentialTest extends TestCase
     public function test_replacement_sensor_can_reuse_the_faculty_members_existing_fingerprint_slot(): void
     {
         config(['services.hardware.api_key' => 'device-secret']);
+        $device = $this->enrollmentTerminal();
         $employee = $this->employee();
         $employee->fingerprintTemplates()->create([
             'fingerprint_code' => 'FP-1',
@@ -163,6 +212,7 @@ class EmployeeCredentialTest extends TestCase
             ->postJson(route('employees.credentials.enrollments.store', $employee), [
                 'method' => 'fingerprint',
                 'finger_label' => 'Right thumb',
+                'attendance_device_id' => $device->id,
             ])
             ->assertCreated()
             ->json('id');
@@ -190,6 +240,7 @@ class EmployeeCredentialTest extends TestCase
     public function test_replacement_sensor_cannot_assign_another_faculty_members_fingerprint_slot(): void
     {
         config(['services.hardware.api_key' => 'device-secret']);
+        $device = $this->enrollmentTerminal();
         $owner = $this->employee();
         $owner->fingerprintTemplates()->create(['fingerprint_code' => 'FP-1', 'status' => 'active']);
         $otherEmployee = $this->employee('COS-9002');
@@ -198,7 +249,9 @@ class EmployeeCredentialTest extends TestCase
             ->postJson(route('employees.credentials.enrollments.store', $otherEmployee), [
                 'method' => 'fingerprint',
                 'finger_label' => 'Right thumb',
+                'attendance_device_id' => $device->id,
             ])
+            ->assertCreated()
             ->json('id');
 
         $this->withHeader('X-Hardware-Key', 'device-secret')
@@ -360,10 +413,11 @@ class EmployeeCredentialTest extends TestCase
     public function test_completed_fingerprint_result_can_be_retried_without_duplicate_registration(): void
     {
         config(['services.hardware.api_key' => 'device-secret']);
+        $device = $this->enrollmentTerminal();
         $employee = $this->employee();
         $id = $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->postJson(route('employees.credentials.enrollments.store', $employee), [
-                'method' => 'fingerprint', 'finger_label' => 'Right thumb',
+                'method' => 'fingerprint', 'finger_label' => 'Right thumb', 'attendance_device_id' => $device->id,
             ])->assertCreated()->json('id');
         $url = "/api/hardware/enrollments/{$id}/result";
         $payload = ['status' => 'completed', 'identifier' => 'FP-1'];

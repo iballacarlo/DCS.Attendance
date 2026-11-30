@@ -63,7 +63,7 @@ class AttendanceDisplay : public lgfx::LGFX_Device {
   AttendanceDisplay() {
     {
       auto config = bus.config();
-      config.spi_host = HSPI_HOST;
+      config.spi_host = SPI2_HOST;
       config.spi_mode = 0;
       config.freq_write = 20000000;
       config.freq_read = 16000000;
@@ -219,7 +219,6 @@ QueueHandle_t attendanceResultQueue = nullptr;
 SemaphoreHandle_t offlineQueueMutex = nullptr;
 volatile bool enrollmentBusy = false;
 volatile bool enrollmentPollInFlight = false;
-volatile bool enrollmentResultUploading = false;
 volatile bool attendanceBusy = false;
 volatile bool otaUpdating = false;
 bool otaStarted = false;
@@ -1284,7 +1283,7 @@ int requestHardwareServer(String path, String payload, String& response, bool ba
     // Hosted enrollment polling runs as a background task, but its first
     // Railway TLS handshake can still need several seconds.  Do not apply
     // the short cache-sync handshake limit to this request.
-    secureClient.setHandshakeTimeout(enrollmentStatusRequest ? 2 : (monitorEnrollment ? 8 : (background ? 2 : 15)));
+    secureClient.setHandshakeTimeout(enrollmentStatusRequest ? 4 : (monitorEnrollment ? 8 : (background ? 2 : 15)));
     IPAddress serverIp;
     if (WiFi.hostByName(API_HOST, serverIp) != 1) {
       Serial.println("Server DNS lookup failed. Check WiFi internet access and DNS.");
@@ -1309,12 +1308,12 @@ int requestHardwareServer(String path, String payload, String& response, bool ba
     // Keep the live tap bounded so the scanner can return to the ready state
     // quickly.  A response received before this limit is authoritative;
     // only a transport failure is placed back in the offline queue.
-    const int connectTimeout = enrollmentStatusRequest ? 1500 :
+    const int connectTimeout = enrollmentStatusRequest ? 2500 :
       (monitorEnrollment ? 6000 : (background ? 3500 : 5000));
     // Railway may need several seconds to wake/respond, but a dead host
     // should still fail quickly. Keep connection and response timeouts
     // separate so a slow valid attendance response is not queued offline.
-    const int responseTimeout = enrollmentStatusRequest ? 1500 :
+    const int responseTimeout = enrollmentStatusRequest ? 3000 :
       (monitorEnrollment ? 12000 : (background ? 3500 : 12000));
     http.setConnectTimeout(connectTimeout);
     http.setTimeout(responseTimeout);
@@ -1360,27 +1359,25 @@ bool sendEnrollmentResult(String id, String status, String identifier, String me
   String response;
   enrollmentResultRejected = false;
   lastEnrollmentError = "Server unconfirmed";
-  enrollmentResultUploading = true;
   for (int attempt = 0; attempt < 2; attempt++) {
-    if (enrollmentCancelled || enrollmentExpired) {
-      enrollmentResultUploading = false;
-      return false;
-    }
+    if (enrollmentCancelled || enrollmentExpired) return false;
     // Mark the result request as latency-sensitive: do not let the active
     // cancellation poll compete with the single HTTPS client.
     int code = requestHardwareServer("/enrollments/" + id + "/result", payload, response, false, true);
     lastEnrollmentHttpCode = code;
     Serial.println("Enrollment result HTTP " + String(code) + ": " + response);
-    if (code == 200 && jsonValue(response, "status") == status) {
-      enrollmentResultUploading = false;
-      return true;
+    String state = jsonValue(response, "status");
+    if (code == 200 && state == status) return true;
+    if (code == 409 && (state == "cancelled" || state == "expired")) {
+      enrollmentCancelled = state == "cancelled";
+      enrollmentExpired = state == "expired";
+      return false;
     }
     String error = jsonValue(response, "message");
     if (error.length()) lastEnrollmentError = error;
 
     if (code >= 400 && code < 500 && code != 408 && code != 409 && code != 429) {
       enrollmentResultRejected = true;
-      enrollmentResultUploading = false;
       return false;
     }
 
@@ -1389,11 +1386,8 @@ bool sendEnrollmentResult(String id, String status, String identifier, String me
     // Mark reconciliation as an enrollment status request so its short
     // timeout cannot hold the HTTP mutex behind a slow hosted poll.
     int stateCode = requestHardwareServer("/enrollments/" + id + "/status", "", stateResponse, false, true);
-    String state = jsonValue(stateResponse, "status");
-    if (stateCode == 200 && state == status) {
-      enrollmentResultUploading = false;
-      return true;
-    }
+    state = jsonValue(stateResponse, "status");
+    if (stateCode == 200 && state == status) return true;
     if (stateCode == 200 && state == "cancelled") enrollmentCancelled = true;
     if (stateCode == 200 && state == "expired") enrollmentExpired = true;
     if (stateCode == 200 && (state == "failed" || state == "cancelled" ||
@@ -1401,12 +1395,10 @@ bool sendEnrollmentResult(String id, String status, String identifier, String me
       enrollmentResultRejected = true;
       error = jsonValue(stateResponse, "message");
       if (error.length()) lastEnrollmentError = error;
-      enrollmentResultUploading = false;
       return false;
     }
     delay(500);
   }
-  enrollmentResultUploading = false;
   return false;
 }
 
@@ -1857,7 +1849,8 @@ bool processEnrollmentRequest() {
   enrollmentBusy = false;
   if (wasCancelled || wasExpired) {
     showMessage(wasCancelled ? "Registration cancelled" : "Registration expired",
-                "Returning to clock");
+                wasCancelled ? "Cancelled by admin" : "Returning to clock");
+    delay(1800);
     Serial.println("Enrollment stopped. Returning to attendance.");
   }
   if (method == "fingerprint" && fingerprintAvailable) {

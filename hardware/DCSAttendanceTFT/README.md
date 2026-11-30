@@ -134,6 +134,9 @@ limits; never connect a 5V signal to the ESP32 GPIO.
 
 ## Arduino libraries
 
+Use **esp32 by Espressif Systems 3.3.12** with LovyanGFX 1.3.0. ESP32 core
+4.0.0 fails to build the LovyanGFX 1.3.0 composite-video driver.
+
 Install these through **Tools > Manage Libraries**:
 
 - LovyanGFX by lovyan03
@@ -351,7 +354,7 @@ After uploading, check these on the actual hardware:
 4. Disconnect WiFi, scan, then restore WiFi and confirm the queue decreases.
 5. Start fingerprint and RFID registrations, then cancel each from the admin form
    while the device waits for a finger or card. The screen should show
-   `Registration cancelled` and return to the clock.
+   `Registration cancelled` and `Cancelled by admin`, then return to the clock.
 6. If the screen says `FINGERPRINT SENSOR UNAVAILABLE`, check sensor TX to D13, sensor RX
    to D14, common ground, and regulated sensor power. Send the Serial Monitor
    output if detection or matching still fails; compiling cannot verify wiring.

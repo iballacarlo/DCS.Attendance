@@ -59,6 +59,7 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
     const [enrollment, setEnrollment] = useState(null);
     const [enrollmentError, setEnrollmentError] = useState('');
     const [enrollmentCancelling, setEnrollmentCancelling] = useState(false);
+    const enrollmentActive = ['starting', 'pending', 'processing', 'cancelling'].includes(enrollment?.status);
     const enrollmentStatusRequest = useRef(0);
     const enrollmentStatusInFlight = useRef(false);
     const [registrationDeviceId, setRegistrationDeviceId] = useState('');
@@ -97,6 +98,13 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
         }));
         employee.id ? form.put(`/employees/${employee.id}`) : form.post('/employees');
     };
+    const applyEnrollmentStatus = (data) => {
+        setEnrollment(data);
+        if (data.status === 'completed') {
+            form.setData(data.method === 'rfid' ? 'rfid_uid' : 'fingerprint_code', data.operation === 'unlink' ? '' : data.identifier);
+        }
+    };
+
     useEffect(() => {
         if (!enrollment?.id || !['pending', 'processing'].includes(enrollment.status) || enrollmentCancelling) return undefined;
 
@@ -114,18 +122,11 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
                     { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } },
                 );
                 if (requestId !== enrollmentStatusRequest.current) return;
-                setEnrollment(data);
-                if (data.status === 'completed') {
-                    if (data.operation === 'unlink') {
-                        form.setData(data.method === 'rfid' ? 'rfid_uid' : 'fingerprint_code', '');
-                    } else if (data.method === 'rfid') {
-                        form.setData('rfid_uid', data.identifier);
-                    } else {
-                        form.setData('fingerprint_code', data.identifier);
-                    }
-                }
+                applyEnrollmentStatus(data);
             } catch (error) {
-                setEnrollmentError(error.response?.data?.message || 'Could not check the device registration status.');
+                if (requestId === enrollmentStatusRequest.current) {
+                    setEnrollmentError(error.response?.data?.message || 'Could not check the device registration status.');
+                }
             } finally {
                 enrollmentStatusInFlight.current = false;
             }
@@ -140,7 +141,7 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
     }, [enrollment?.id, enrollment?.status, enrollmentCancelling]);
 
     const startHardwareRegistration = async (method) => {
-        if (isNew || nfcBusy || form.processing || hardwareRegistrationBlocked) return;
+        if (isNew || nfcBusy || form.processing || hardwareRegistrationBlocked || enrollmentActive) return;
         const existingIdentifier = method === 'rfid' ? form.data.rfid_uid : form.data.fingerprint_code;
         const credentialLabel = method === 'rfid' ? 'RFID card' : 'fingerprint';
         if (existingIdentifier && !await ask({
@@ -165,16 +166,17 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
         }
     };
     const cancelHardwareRegistration = async () => {
-        if (!enrollment?.id) return;
+        if (!enrollment?.id || enrollmentCancelling) return;
         const previousStatus = enrollment.status;
         // Invalidate any slower poll that is still in flight so it cannot
         // overwrite the immediate cancelling state after the button is pressed.
         enrollmentStatusRequest.current += 1;
+        setEnrollmentError('');
         setEnrollmentCancelling(true);
         setEnrollment((current) => current ? { ...current, status: 'cancelling', message: 'Cancelling registration…' } : current);
         try {
             const { data } = await axios.delete(`/employees/${employee.id}/credentials/enrollments/${enrollment.id}`, { timeout: 15000 });
-            setEnrollment(data);
+            applyEnrollmentStatus(data);
         } catch (error) {
             // The DELETE may have reached the server even when its response was
             // lost. Reconcile once before reporting failure so cancellation is
@@ -182,8 +184,7 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
             try {
                 const { data } = await axios.get(`/employees/${employee.id}/credentials/enrollments/${enrollment.id}`, { timeout: 5000 });
                 if (['cancelled', 'completed', 'expired', 'failed'].includes(data.status)) {
-                    setEnrollment(data);
-                    setEnrollmentCancelling(false);
+                    applyEnrollmentStatus(data);
                     return;
                 }
             } catch {
@@ -194,11 +195,12 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
                 ? { ...current, status: previousStatus, message: '' }
                 : current);
             setEnrollmentError(error.response?.data?.message || `Could not cancel the device registration${status}.`);
+        } finally {
             setEnrollmentCancelling(false);
         }
     };
     const unlinkCredential = async (method) => {
-        if (nfcBusy || form.processing) return;
+        if (nfcBusy || form.processing || enrollmentActive) return;
         const identifier = method === 'rfid' ? form.data.rfid_uid : form.data.fingerprint_code;
         const credentialLabel = method === 'rfid' ? 'RFID card' : 'fingerprint';
         if (!await ask({
@@ -224,7 +226,7 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
         }
     };
     const registerViaNfc = async () => {
-        if (isNew || nfcBusy || nfcScanner.current || form.processing || ['starting', 'pending', 'processing'].includes(enrollment?.status)) return;
+        if (isNew || nfcBusy || nfcScanner.current || form.processing || enrollmentActive) return;
         const controller = new AbortController();
         nfcScanner.current = controller;
         setNfcPhase('scanning');
@@ -323,7 +325,7 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
             {enrollment && <div className={`credential-enrollment-status is-${enrollment.status}`}>
                 {['starting', 'pending', 'processing', 'cancelling'].includes(enrollment.status) ? <LoaderCircle className="spin" size={18} /> : <CircleCheck size={18} />}
                 <span><strong>{enrollment.status === 'completed' ? (enrollment.operation === 'unlink' ? 'Credential unlinked' : 'Registration complete') : enrollment.status === 'failed' ? (enrollment.operation === 'unlink' ? 'Unlink failed' : 'Registration failed') : enrollment.status === 'expired' ? 'Registration expired' : enrollment.status === 'cancelled' ? 'Registration cancelled' : enrollment.status === 'cancelling' ? 'Cancelling registration' : enrollment.operation === 'unlink' ? 'Waiting for fingerprint sensor' : 'Waiting for attendance device'}</strong><small>{enrollment.message || (enrollment.operation === 'unlink' ? 'The fingerprint will be removed from the sensor before it is unlinked.' : enrollment.method === 'rfid' ? 'Tap the RFID card on the RC522.' : 'Follow the fingerprint scanner prompts.')}</small></span>
-                {['pending', 'processing'].includes(enrollment.status) && enrollment.operation !== 'unlink' && <button className="ui-control ui-action ui-secondary" type="button" onClick={cancelHardwareRegistration} aria-label="Cancel registration"><X size={16} /></button>}
+                {['pending', 'processing'].includes(enrollment.status) && enrollment.operation !== 'unlink' && <button className="ui-control ui-action ui-secondary" type="button" onClick={cancelHardwareRegistration} aria-label="Cancel registration"><X size={16} />Cancel</button>}
             </div>}
             {enrollmentError && <div className="credential-enrollment-error">{enrollmentError}</div>}
             {nfcMessage && <div className="credential-nfc-message" role="status">{nfcMessage}</div>}
@@ -331,18 +333,18 @@ export default function EmployeeForm({ employee, ranks, nextEmployeeNumber, atte
                 <div className="credential-heading"><span className="credential-icon"><Radio size={19} /></span><span><strong>RFID card</strong><small>{form.data.rfid_uid ? 'Registered' : 'Not registered'}</small></span></div>
                 <label><FieldLabel note="Read from the RFID card using the attendance device or cellphone NFC.">Card UID</FieldLabel><input ref={rfidInput} value={form.data.rfid_uid} readOnly aria-readonly="true" placeholder="Register using hardware or NFC" /></label>
                 <div className="credential-actions">
-                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title="Register or safely replace the RFID card using the attendance device" disabled={isNew || hardwareRegistrationBlocked || nfcBusy || form.processing || ['starting', 'pending', 'processing'].includes(enrollment?.status)} onClick={() => startHardwareRegistration('rfid')}><Radio size={16} />{isNew ? 'Save first' : 'Register'}</button>
-                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title={isNew ? 'Save the faculty record first' : 'Register RFID using cellphone NFC'} disabled={isNew || form.processing || ['confirming', 'saving'].includes(nfcPhase) || ['starting', 'pending', 'processing'].includes(enrollment?.status)} onClick={nfcPhase === 'scanning' ? () => { nfcScanner.current?.abort(); setNfcMessage('Scan stopped.'); } : registerViaNfc}><Nfc size={16} />{nfcPhase === 'scanning' ? 'Stop Scan' : nfcPhase === 'saving' ? 'Registering...' : 'Register via NFC'}</button>
-                    {form.data.rfid_uid && <button className="credential-unlink ui-control ui-action ui-danger" type="button" title="Permanently unlink this RFID card" disabled={nfcBusy || form.processing} onClick={() => unlinkCredential('rfid')} aria-label="Unlink RFID card"><Link2Off size={16} /></button>}
+                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title="Register or safely replace the RFID card using the attendance device" disabled={isNew || hardwareRegistrationBlocked || nfcBusy || form.processing || enrollmentActive} onClick={() => startHardwareRegistration('rfid')}><Radio size={16} />{isNew ? 'Save first' : 'Register'}</button>
+                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title={isNew ? 'Save the faculty record first' : 'Register RFID using cellphone NFC'} disabled={isNew || form.processing || ['confirming', 'saving'].includes(nfcPhase) || enrollmentActive} onClick={nfcPhase === 'scanning' ? () => { nfcScanner.current?.abort(); setNfcMessage('Scan stopped.'); } : registerViaNfc}><Nfc size={16} />{nfcPhase === 'scanning' ? 'Stop Scan' : nfcPhase === 'saving' ? 'Registering...' : 'Register via NFC'}</button>
+                    {form.data.rfid_uid && <button className="credential-unlink ui-control ui-action ui-danger" type="button" title="Permanently unlink this RFID card" disabled={nfcBusy || form.processing || enrollmentActive} onClick={() => unlinkCredential('rfid')} aria-label="Unlink RFID card"><Link2Off size={16} /></button>}
                 </div>
             </div>
             <div className="credential-row credential-row--fingerprint">
                 <div className="credential-heading"><span className="credential-icon"><Fingerprint size={19} /></span><span><strong>Fingerprint</strong><small>{form.data.fingerprint_code ? 'Registered' : 'Not registered'}</small></span></div>
                 <label><FieldLabel note="This template slot is assigned automatically by the AS608 sensor.">Template ID</FieldLabel><input ref={fingerprintInput} readOnly aria-readonly="true" placeholder="Register using the attendance device" value={form.data.fingerprint_code} /></label>
-                <label><FieldLabel note="Select the finger before starting registration on the AS608 sensor.">Finger</FieldLabel><select disabled={nfcBusy || form.processing || ['starting', 'pending', 'processing'].includes(enrollment?.status)} value={form.data.finger_label} onChange={(e) => form.setData('finger_label', e.target.value)}><option value="">Select finger</option><option>Right thumb</option><option>Right index</option><option>Right middle</option><option>Left thumb</option><option>Left index</option><option>Left middle</option></select></label>
+                <label><FieldLabel note="Select the finger before starting registration on the AS608 sensor.">Finger</FieldLabel><select disabled={nfcBusy || form.processing || enrollmentActive} value={form.data.finger_label} onChange={(e) => form.setData('finger_label', e.target.value)}><option value="">Select finger</option><option>Right thumb</option><option>Right index</option><option>Right middle</option><option>Left thumb</option><option>Left index</option><option>Left middle</option></select></label>
                 <div className="credential-actions">
-                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title="Register or safely replace the fingerprint using the AS608 sensor" disabled={isNew || hardwareRegistrationBlocked || nfcBusy || form.processing || !form.data.finger_label || ['starting', 'pending', 'processing'].includes(enrollment?.status)} onClick={() => startHardwareRegistration('fingerprint')}>{form.data.fingerprint_code ? <RefreshCw size={16} /> : <Fingerprint size={16} />}{isNew ? 'Save first' : form.data.fingerprint_code ? 'Replace' : 'Register'}</button>
-                    {form.data.fingerprint_code && <button className="credential-unlink ui-control ui-action ui-danger" type="button" title="Permanently remove this fingerprint from the sensor and faculty record" disabled={hardwareRegistrationBlocked || nfcBusy || form.processing} onClick={() => unlinkCredential('fingerprint')} aria-label="Unlink fingerprint"><Link2Off size={16} /></button>}
+                    <button className="credential-action ui-control ui-action ui-secondary" type="button" title="Register or safely replace the fingerprint using the AS608 sensor" disabled={isNew || hardwareRegistrationBlocked || nfcBusy || form.processing || !form.data.finger_label || enrollmentActive} onClick={() => startHardwareRegistration('fingerprint')}>{form.data.fingerprint_code ? <RefreshCw size={16} /> : <Fingerprint size={16} />}{isNew ? 'Save first' : form.data.fingerprint_code ? 'Replace' : 'Register'}</button>
+                    {form.data.fingerprint_code && <button className="credential-unlink ui-control ui-action ui-danger" type="button" title="Permanently remove this fingerprint from the sensor and faculty record" disabled={hardwareRegistrationBlocked || nfcBusy || form.processing || enrollmentActive} onClick={() => unlinkCredential('fingerprint')} aria-label="Unlink fingerprint"><Link2Off size={16} /></button>}
                 </div>
             </div>
             <div className="form-actions"><Link className="ui-control ui-action ui-secondary" href="/employees">Cancel</Link><button className="ui-control ui-action ui-primary" type="submit" disabled={form.processing || nfcBusy}>{form.processing ? 'Saving...' : isNew ? 'Create & Continue to Device Registration' : 'Save Faculty'}</button></div>
