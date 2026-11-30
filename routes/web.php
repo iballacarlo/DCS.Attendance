@@ -125,6 +125,7 @@ Route::middleware(['auth', 'auth.session', SemesterWriteLock::class])->group(fun
     Route::post('entrance-kiosk/preview', [EntranceAttendanceController::class, 'preview'])->name('entrance.kiosk.preview')->middleware(['role:guard', 'throttle:120,1']);
     Route::get('class-reports', [ClassReportController::class, 'index'])->name('class-reports.index')->middleware('role:admin');
     Route::get('attendance', [AttendanceController::class, 'index'])->name('attendance.index');
+    Route::get('attendance/room-monthly-report', [AttendanceController::class, 'monthlyRoomReport'])->name('attendance.room-monthly-report')->middleware('role:admin');
     Route::put('attendance/{attendanceLog}/correction', [AttendanceController::class, 'correct'])->name('attendance.correct')->middleware('role:admin');
     Route::put('attendance/{attendanceLog}/resolve-room-conflict', [AttendanceController::class, 'resolveRoomConflict'])->name('attendance.resolve-room-conflict')->middleware('role:admin');
     Route::get('attendance/dtr', [DtrController::class, 'show'])->name('attendance.dtr');

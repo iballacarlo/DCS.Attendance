@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { makeClassReportPdf, makeClassReportWorkbook, reportValues } from '../../resources/js/lib/classReportExport.js';
+import { makeClassReportPdf, makeClassReportWorkbook, reportValues, roomMonthlyFilename } from '../../resources/js/lib/classReportExport.js';
 
 export function reportFixture(count = 80, long = false) {
     const summary = { expected: count, ended: count, complete: count, incomplete: 0, missed: 0, excluded: 0, completion_rate: count ? 100 : null, on_time: 0, late: count, undertime: count, total_late_minutes: count * 5, total_undertime_minutes: count * 10 };
@@ -51,6 +51,43 @@ test('PDF paginates all details and repeats column headings on later pages', asy
     assert.match(text, /Late classes: 80/);
     assert.match(text, /Total undertime minutes: 800/);
     assert.ok((text.match(/Scheduled|Schedule/g) || []).length > 2);
+});
+
+test('monthly room Excel uses exactly six session columns, with dates and statuses in Remarks', async () => {
+    const report = reportFixture(1);
+    report.filters = { year: 2026, month: 10, start_date: '2026-10-01', end_date: '2026-10-31', room: 'A-304', semester: 'First Semester' };
+    const original = report.rows[0];
+    report.rows.push({ ...original, date: '2026-10-12', status: 'missed', time_in: null, time_out: null });
+    const workbook = await makeClassReportWorkbook(report, { roomMonthly: true });
+    const reopened = new ExcelJS.Workbook();
+    await reopened.xlsx.load(await workbook.xlsx.writeBuffer());
+    assert.deepEqual(reopened.worksheets.map(({ name }) => name), ['Sessions', 'Summary']);
+    const summary = reopened.getWorksheet('Summary');
+    assert.equal(summary.getCell('A4').value, 'Semester: First Semester');
+    assert.equal(summary.getCell('B16').value, 5);
+    const sessions = reopened.getWorksheet('Sessions');
+    for (const sheet of [summary, sessions]) {
+        assert.equal(sheet.getCell('A1').value, 'DCS Attendance — Monthly Room Attendance');
+        assert.equal(sheet.getCell('A2').value, 'Room: A-304');
+        assert.match(sheet.getCell('A3').value, /^Date Covered: Oct 1\s*–\s*31, 2026$/);
+        assert.ok(!sheet.getSheetValues().flat().some((value) => typeof value === 'string' && value.includes('Class grace periods')));
+    }
+    assert.deepEqual(sessions.getRow(4).values.slice(1), ['Faculty Name', 'Subject', 'Section', 'IN', 'OUT', 'Remarks']);
+    assert.equal(sessions.autoFilter, 'A4:F6');
+    assert.equal(sessions.views[0].ySplit, 4);
+    assert.equal(sessions.getCell('D5').value.toISOString().slice(11, 19), '08:05:00');
+    assert.equal(sessions.getCell('E5').value.toISOString().slice(11, 19), '09:50:00');
+    assert.equal(sessions.getCell('D5').numFmt, 'h:mm AM/PM');
+    assert.match(sessions.getCell('F5').value, /^2026-10-05.*Late.*Undertime/);
+    assert.equal(sessions.getCell('F5').fill.type, 'gradient');
+    assert.equal(sessions.getCell('D6').value, null);
+    assert.match(sessions.getCell('F6').value, /^2026-10-12.*Absent/);
+    assert.equal(sessions.getCell('F6').fill.fgColor.argb, 'FFFFF0F0');
+    assert.equal(roomMonthlyFilename(report.filters), 'ROOM_A-304_ATTENDANCE_2026-10.xlsx');
+
+    const empty = await makeClassReportWorkbook({ ...reportFixture(0), filters: report.filters }, { roomMonthly: true });
+    assert.equal(empty.getWorksheet('Sessions').rowCount, 4);
+    assert.equal(empty.getWorksheet('Summary').getCell('B6').value, 0);
 });
 
 test('empty and long reports export without inventing session rows', async () => {

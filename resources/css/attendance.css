@@ -6,6 +6,8 @@
 .entrance-kiosk input, .entrance-kiosk select { min-height: 48px; }
 .panel .table-wrap { max-width: 100%; }
 .attendance-room-filters { margin-bottom: 16px; }
+.attendance-room-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attendance-room-controls[hidden] { display: none; }
 .attendance-room-empty { margin: 0; padding: 12px 0; color: var(--ui-muted); }
 .attendance-room-table-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--ui-muted); font-size: 12px; }
 .attendance-room-table-controls label { display: flex; align-items: center; gap: 8px; margin: 0; }

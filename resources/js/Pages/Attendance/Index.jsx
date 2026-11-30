@@ -8,7 +8,7 @@ import AttendancePagination from '../../components/AttendancePagination';
 import WeeklyClassAttendance from '../../components/WeeklyClassAttendance';
 import RoomAttendanceReport from '../../components/RoomAttendanceReport';
 import { constrainCutoff } from '../../lib/cutoff';
-import { fullName, time12, formatDate } from '../../lib/format';
+import { dateToday, fullName, time12, formatDate } from '../../lib/format';
 
 const moveWeek = (value, days) => { const d = new Date(`${value}T00:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -27,7 +27,11 @@ export default function AttendanceIndex({ logs, filters, rooms = [], weekly, cla
     const changeCutoff = ({ start }) => reload({ cutoff_start: start });
     const changeTerm = (termId) => {
         const term = semesterOptions.find((option) => String(option.id) === termId);
-        reload({ term_id: termId, cutoff_start: constrainCutoff(filters.cutoff_start, term).start });
+        const today = dateToday();
+        const start = term?.start_date?.slice(0, 10);
+        const end = term?.end_date?.slice(0, 10);
+        const referenceDay = start && today < start ? start : end && today > end ? end : today;
+        reload({ term_id: termId, cutoff_start: constrainCutoff(filters.cutoff_start, term).start, room_week_start: referenceDay });
     };
     const openCorrection = (record) => { correction.reset(); correction.clearErrors(); setCorrecting(record); };
     const closeCorrection = () => { if (!correction.processing) { correction.reset(); correction.clearErrors(); setCorrecting(null); } };

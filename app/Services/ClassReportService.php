@@ -20,6 +20,7 @@ class ClassReportService
         $start = Carbon::parse($filters['start_date'], 'Asia/Manila');
         $end = Carbon::parse($filters['end_date'], 'Asia/Manila');
         $now = Carbon::now('Asia/Manila');
+        $room = $filters['room_id'] ?? null;
         $employees = Employee::withoutGlobalScopes()->when(empty($filters['term_id']) || empty($filters['employee_id']), fn ($q) => $q->whereNull('archived_at'))->with(['schedules', 'scheduleBreaks'])->when($filters['employee_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->get();
         $this->calendar = CalendarEvent::with('employees:id')->whereDate('start_date', '<=', $end->toDateString())->whereDate('end_date', '>=', $start->toDateString())->get();
         $this->leaves = LeaveRequest::whereIn('employee_id', $employees->pluck('id'))->where('status', 'approved')
@@ -44,8 +45,8 @@ class ClassReportService
                         && substr($log->scheduled_start ?? '', 0, 5) === substr($schedule->start_time, 0, 5)
                         && substr($log->scheduled_end ?? '', 0, 5) === substr($schedule->end_time, 0, 5)))
                         && ($employee->status === 'active' || $term !== null)) {
-                        $room = app(RoomAttendanceService::class)->effectiveRoom($schedule, $date);
-                        $sessions->push(['schedule_id' => $schedule->id, 'start' => $schedule->start_time, 'end' => $schedule->end_time, 'subject' => $schedule->subject, 'section' => $schedule->section, 'class_mode' => $schedule->class_mode, 'room_id' => $room?->id, 'room' => $room?->code, 'log' => null]);
+                        $assignedRoom = app(RoomAttendanceService::class)->effectiveRoom($schedule, $date);
+                        $sessions->push(['schedule_id' => $schedule->id, 'start' => $schedule->start_time, 'end' => $schedule->end_time, 'subject' => $schedule->subject, 'section' => $schedule->section, 'class_mode' => $schedule->class_mode, 'room_id' => $assignedRoom?->id, 'room' => $assignedRoom?->code, 'log' => null]);
                     }
                 }
                 $excluded = $this->excluded($employee, $date);
@@ -55,7 +56,7 @@ class ClassReportService
                             continue 2;
                         }
                     }
-                    if (! empty($filters['room_id']) && (int) $session['room_id'] !== (int) $filters['room_id']) {
+                    if ($room === 'unassigned' ? $session['room_id'] !== null : ($room && (int) $session['room_id'] !== (int) $room)) {
                         continue;
                     }
                     $log = $session['log'];

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AcademicTerm;
 use App\Models\AttendanceConflictResolution;
 use App\Models\AttendanceCorrection;
 use App\Models\AttendanceLog;
 use App\Models\Employee;
 use App\Models\Room;
+use App\Models\SystemSetting;
 use App\Services\AttendanceCalculator;
 use App\Services\AttendanceRecordService;
 use App\Services\ClassReportService;
@@ -25,7 +27,9 @@ class AttendanceController extends Controller
     {
         $faculty = $request->user()->role === 'faculty';
         $admin = $request->user()->role === 'admin';
-        $termSelection = SemesterScheduleService::selection($request);
+        $termSelection = $admin
+            ? $this->roomTermSelection($request)
+            : SemesterScheduleService::selection($request);
         $filters = $request->validate([
             'page' => ['nullable', 'integer', 'min:1'], 'per_page' => ['nullable', 'integer', 'in:10,25,50'],
             'search' => ['nullable', 'string', 'max:100'], 'cutoff_start' => ['nullable', 'date_format:Y-m-d'],
@@ -39,16 +43,14 @@ class AttendanceController extends Controller
         if ($admin) {
             $filters += $request->validate([
                 'room_week_start' => ['nullable', 'date_format:Y-m-d'],
-                'room_schedule_room' => ['nullable', Rule::when($request->input('room_schedule_room') !== 'unassigned', [
-                    'integer', Rule::exists('rooms', 'id')->where('is_active', true),
-                ])],
+                'room_schedule_room' => ['nullable', $this->roomSelectionRule($request)],
             ]);
         }
         unset($filters['page']);
         $filters['per_page'] = (int) ($filters['per_page'] ?? 10);
         [$start, $end] = CutoffService::range($filters['cutoff_start'] ?? null, $termSelection);
         $filters = array_merge(['search' => '', 'employee_id' => '', 'status' => '', 'method' => '', 'room_id' => ''], $filters, ['cutoff_start' => $start->toDateString()]);
-        $filters['term_id'] = $termSelection;
+        $filters['term_id'] = $admin && $request->input('term_id') === 'all' ? 'all' : $termSelection;
         $people = Employee::withoutGlobalScopes()->when($termSelection === '', fn ($q) => $q->whereNull('archived_at'))->with(['schedules', 'scheduleBreaks'])
             ->when($faculty, fn ($q) => $q->whereKey($request->user()->employee_id ?? 0))
             ->when(! $faculty && $filters['employee_id'], fn ($q) => $q->whereKey($filters['employee_id']));
@@ -98,12 +100,11 @@ class AttendanceController extends Controller
             $room = (string) ($filters['room_schedule_room'] ?? '');
             $filters['room_schedule_room'] = $room;
             if ($room !== '') {
-                $unassigned = $room === 'unassigned';
                 $roomReport = $reports->build([
                     'start_date' => $filters['room_week_start'], 'end_date' => $roomWeek->copy()->addDays(5)->toDateString(),
-                    'term_id' => $termSelection, 'room_id' => $unassigned ? null : (int) $room,
+                    'term_id' => $termSelection, 'room_id' => $room,
                 ]);
-                $views['roomWeekRows'] = $unassigned ? $roomReport['rows']->whereNull('room_id')->values() : $roomReport['rows'];
+                $views['roomWeekRows'] = $roomReport['rows'];
             }
         }
 
@@ -112,6 +113,51 @@ class AttendanceController extends Controller
             'filters' => $filters,
             'rooms' => Room::where('is_active', true)->orderBy('code')->get(['id', 'code']),
             ...$views,
+        ]);
+    }
+
+    public function monthlyRoomReport(Request $request, ClassReportService $reports)
+    {
+        $data = $request->validate([
+            'room_schedule_room' => ['required', $this->roomSelectionRule($request)],
+            'month' => ['required', 'integer', 'between:1,12'],
+            'year' => ['required', 'integer', 'between:2000,2100'],
+        ]);
+        $term = $this->roomTermSelection($request);
+        $roomId = $data['room_schedule_room'];
+        $roomLabel = $roomId === 'unassigned' ? 'Room not assigned' : Room::where('is_active', true)->findOrFail($roomId)->code;
+        $start = Carbon::create((int) $data['year'], (int) $data['month'], 1, 0, 0, 0, 'Asia/Manila');
+        $filters = [
+            'month' => $start->month, 'year' => $start->year,
+            'start_date' => $start->toDateString(), 'end_date' => $start->copy()->endOfMonth()->toDateString(),
+            'room' => $roomLabel,
+            'semester' => match ($term) {
+                '' => 'All semesters',
+                'legacy' => 'Legacy / Unassigned',
+                default => AcademicTerm::findOrFail((int) $term)->label,
+            },
+        ];
+        $report = $reports->build([...$filters, 'term_id' => $term, 'room_id' => $roomId]);
+
+        return response()->json(['filters' => $filters, 'summary' => $report['summary'], 'rows' => $report['rows']]);
+    }
+
+    private function roomTermSelection(Request $request): string
+    {
+        if ($request->input('term_id') === 'all') {
+            return '';
+        }
+        if ($request->filled('term_id')) {
+            return SemesterScheduleService::selection($request);
+        }
+
+        return (string) (SystemSetting::academicTerm()['id'] ?? '');
+    }
+
+    private function roomSelectionRule(Request $request)
+    {
+        return Rule::when($request->input('room_schedule_room') !== 'unassigned', [
+            'integer', Rule::exists('rooms', 'id')->where('is_active', true),
         ]);
     }
 

@@ -5,9 +5,30 @@ import { transform } from 'esbuild';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { roomTimetable } from '../../resources/js/lib/roomTimetable.js';
+import { filterRoomAttendance, roomAttendanceOptions } from '../../resources/js/lib/roomAttendanceFilters.js';
 
 const weekStart = '2026-10-12';
 const session = (key, scheduled_start, scheduled_end, date = weekStart) => ({ key, date, scheduled_start, scheduled_end });
+
+test('room session filters combine five fields and use the statuses visible in both room views', () => {
+    const row = { ...session('first', '08:00', '10:00'), employee_id: 1, faculty: 'Dela Cruz, Juan', subject: 'DCIT 22', section: 'BSCS-1A',
+        status: 'complete', ended: true, late_minutes: 3, early_departure_minutes: 5 };
+    const rows = [row, { ...row, key: 'other faculty', employee_id: 2 }, { ...row, key: 'other date', date: '2026-10-13' },
+        { ...row, key: 'other subject', subject: 'DCIT 21' }, { ...row, key: 'other section', section: 'BSCS-1B' },
+        { ...row, key: 'on time', late_minutes: 0, early_departure_minutes: 0 },
+        { ...row, key: 'in progress', status: 'incomplete', ended: false }];
+    const options = roomAttendanceOptions(rows);
+    assert.deepEqual(options.faculty, [['1', 'Dela Cruz, Juan (ID 1)'], ['2', 'Dela Cruz, Juan (ID 2)']]);
+    assert.deepEqual(options.date, [['2026-10-12', '10/12/2026'], ['2026-10-13', '10/13/2026']]);
+    assert.ok(options.status.some(([key]) => key === 'late_undertime'));
+    const selection = { date: weekStart, faculty: '1', subject: 'DCIT 22', section: 'BSCS-1A' };
+    for (const status of ['late', 'undertime', 'late_undertime']) {
+        assert.deepEqual(filterRoomAttendance(rows, { ...selection, status }), [row]);
+    }
+    assert.deepEqual(filterRoomAttendance(rows, { ...selection, status: 'in_progress' }).map(({ key }) => key), ['in progress']);
+    assert.deepEqual(filterRoomAttendance(rows, { ...selection, status: 'missed' }), []);
+    assert.deepEqual(filterRoomAttendance(rows, {}), rows);
+});
 
 test('expands the hours and preserves precise class times across all six days', () => {
     const rows = [
@@ -65,4 +86,7 @@ test('renders actual taps, status labels and matching color classes in the room 
     assert.match(render({ status: 'excluded' }), /room-timetable-block is-excluded.*session-status is-excluded">Not required/);
     const empty = renderToStaticMarkup(React.createElement(RoomAttendanceTimetable, { ...props, rows: [] }));
     assert.match(empty, /No classes scheduled for this room this week/);
+    const filtered = renderToStaticMarkup(React.createElement(RoomAttendanceTimetable, { ...props, rows: [], filtered: true }));
+    assert.match(filtered, /No sessions match these filters/);
+    assert.match(filtered, /room-timetable-grid/);
 });

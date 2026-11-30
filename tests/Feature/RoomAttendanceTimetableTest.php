@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicTerm;
 use App\Models\AttendanceLog;
 use App\Models\Employee;
 use App\Models\Room;
@@ -14,6 +15,64 @@ use Tests\TestCase;
 class RoomAttendanceTimetableTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_room_attendance_defaults_to_the_current_semester_and_respects_explicit_choices(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-30 12:00', 'Asia/Manila'));
+        $current = AcademicTerm::create(['school_year' => '2026-2027', 'semester' => 'First Semester', 'start_date' => '2026-08-01', 'end_date' => '2026-12-31', 'status' => 'active']);
+        $previous = AcademicTerm::create(['school_year' => '2025-2026', 'semester' => 'Second Semester', 'start_date' => '2026-01-01', 'end_date' => '2026-05-31', 'status' => 'ended']);
+        $room = Room::create(['code' => 'A-304', 'is_active' => true]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $this->get('/attendance')->assertInertia(fn (Assert $page) => $page
+            ->where('filters.term_id', (string) $current->id)
+            ->where('filters.cutoff_start', '2026-11-16'));
+        $this->get('/attendance?term_id='.$previous->id)->assertInertia(fn (Assert $page) => $page
+            ->where('filters.term_id', (string) $previous->id)
+            ->where('filters.cutoff_start', '2026-05-16'));
+        $this->get('/attendance?term_id=')->assertInertia(fn (Assert $page) => $page
+            ->where('filters.term_id', (string) $current->id));
+        $this->get('/attendance?term_id=all')->assertInertia(fn (Assert $page) => $page
+            ->where('filters.term_id', 'all'));
+
+        $url = '/attendance/room-monthly-report?year=2026&month=11&room_schedule_room='.$room->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('filters.semester', $current->label);
+        $this->getJson($url.'&term_id=')->assertOk()->assertJsonPath('filters.semester', $current->label);
+        $this->getJson($url.'&term_id=all')->assertOk()->assertJsonPath('filters.semester', 'All semesters');
+    }
+
+    public function test_monthly_export_data_respects_room_month_semester_and_access(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-02 12:00', 'Asia/Manila'));
+        $term = AcademicTerm::create(['school_year' => '2026-2027', 'semester' => 'First Semester', 'start_date' => '2026-09-01', 'end_date' => '2026-12-31', 'status' => 'active']);
+        $room = Room::create(['code' => 'A-304', 'is_active' => true]);
+        $otherRoom = Room::create(['code' => 'A-305', 'is_active' => true]);
+        $faculty = Employee::create(['employee_no' => 'ROOM-MONTH', 'first_name' => 'Test', 'last_name' => 'Faculty', 'status' => 'active', 'rate_amount' => 0]);
+        foreach ([['2026-09-30', $room], ['2026-10-01', $room], ['2026-10-31', $room],
+            ['2026-10-12', $otherRoom], ['2026-10-13', null], ['2026-11-01', $room]] as [$date, $assignedRoom]) {
+            AttendanceLog::create([
+                'employee_id' => $faculty->id, 'academic_term_id' => $term->id, 'attendance_date' => $date,
+                'schedule_type' => 'class', 'class_mode' => 'lecture', 'subject' => 'DCIT 22A', 'section' => 'BSCS 1D',
+                'room_id' => $assignedRoom?->id, 'room_code' => $assignedRoom?->code, 'scheduled_start' => '08:00', 'scheduled_end' => '10:00',
+                'time_in' => '08:18', 'time_out' => '09:55', 'is_legacy' => false,
+            ]);
+        }
+
+        $url = '/attendance/room-monthly-report?year=2026&month=10&room_schedule_room=';
+        $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => $faculty->id]))
+            ->getJson($url.$room->id)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $this->getJson($url.$room->id.'&term_id='.$term->id.'&cutoff_start=2026-10-16')->assertOk()
+            ->assertJsonPath('filters.room', 'A-304')->assertJsonPath('filters.semester', $term->label)
+            ->assertJsonPath('filters.start_date', '2026-10-01')->assertJsonPath('filters.end_date', '2026-10-31')
+            ->assertJsonCount(2, 'rows')->assertJsonPath('rows.0.date', '2026-10-01')->assertJsonPath('rows.1.date', '2026-10-31')
+            ->assertJsonPath('rows.0.time_in', '08:18')->assertJsonPath('rows.0.time_out', '09:55')
+            ->assertJsonPath('summary.late', 2)->assertJsonPath('summary.total_late_minutes', 6)->assertJsonPath('summary.undertime', 0);
+        $this->getJson($url.'unassigned')->assertOk()->assertJsonCount(1, 'rows')
+            ->assertJsonPath('rows.0.date', '2026-10-13')->assertJsonPath('filters.room', 'Room not assigned');
+        $this->getJson($url.$room->id.'&term_id=legacy')->assertOk()->assertJsonCount(0, 'rows')->assertJsonPath('summary.late', 0);
+        $this->getJson($url.'invalid')->assertUnprocessable()->assertJsonValidationErrors('room_schedule_room');
+    }
 
     public function test_room_and_faculty_weekly_views_are_scoped_to_their_roles(): void
     {

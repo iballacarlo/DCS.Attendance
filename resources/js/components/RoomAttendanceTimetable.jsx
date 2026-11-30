@@ -45,7 +45,7 @@ function TimetableGrid({ model, roomLabel }) {
     </div>;
 }
 
-export default function RoomAttendanceTimetable({ roomLabel, rows, weekStart, moveWeek, onWeekChange }) {
+export default function RoomAttendanceTimetable({ roomLabel, rows, weekStart, moveWeek, onWeekChange, filtered }) {
     const model = roomTimetable(rows, weekStart);
     const hasClasses = model.days.some((day) => day.blocks.length);
 
@@ -58,7 +58,9 @@ export default function RoomAttendanceTimetable({ roomLabel, rows, weekStart, mo
                 <button type="button" className="ui-secondary" onClick={() => onWeekChange(moveWeek(weekStart, 7))}>Next</button>
             </div>
         </div>
-        {hasClasses ? <TimetableGrid model={model} roomLabel={roomLabel} />
-            : <p className="attendance-room-empty">No classes scheduled for this room this week.</p>}
+        {!hasClasses && <p className="attendance-room-empty" role="status">
+            {filtered ? 'No sessions match these filters.' : 'No classes scheduled for this room this week.'}
+        </p>}
+        {(hasClasses || filtered) && <TimetableGrid model={model} roomLabel={roomLabel} />}
     </section>;
 }

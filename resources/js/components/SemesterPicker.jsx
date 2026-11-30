@@ -2,7 +2,7 @@ import YearFilterInput from './YearFilterInput';
 import { constrainCutoff } from '../lib/cutoff.js';
 import { router, usePage } from '@inertiajs/react';
 
-export default function SemesterPicker({ value, onChange, legacyOnly = false, disabled = false, compact = false, options }) {
+export default function SemesterPicker({ value, onChange, legacyOnly = false, disabled = false, compact = false, options, allValue = '' }) {
     const page = usePage();
     const terms = (options || page.props.semesterOptions || []).filter((term) => term.status !== 'draft');
     if (!terms.length || page.url.split('?')[0] === '/') return null;
@@ -24,7 +24,7 @@ export default function SemesterPicker({ value, onChange, legacyOnly = false, di
     const academicYear = current ? termYear(current) : '';
     const matching = academicYear ? terms.filter((term) => termYear(term) === academicYear) : [];
     const changeYear = (year) => {
-        if (!year) { change(''); return; }
+        if (!year) { change(allValue); return; }
         const candidates = terms.filter((term) => termYear(term) === year);
         const next = candidates.find((term) => term.semester === current?.semester) || candidates[0];
         if (next) change(String(next.id));
@@ -33,7 +33,7 @@ export default function SemesterPicker({ value, onChange, legacyOnly = false, di
         <label>Academic Year<YearFilterInput value={academicYear} academic allowEmpty={!legacyOnly} disabled={disabled}
             allowedYears={[...new Set(terms.map(termYear))]} onYearChange={changeYear} /></label>
         <label>Semester<select value={selected} disabled={disabled || !academicYear} onChange={(event) => change(event.target.value)}>
-            <option value="" disabled={legacyOnly}>{legacyOnly ? 'Select semester' : 'All semesters'}</option>
+            <option value={allValue} disabled={legacyOnly}>{legacyOnly ? 'Select semester' : 'All semesters'}</option>
             {matching.map((term) => <option key={term.id} value={term.id} title={term.label}>{term.semester || term.label}</option>)}
         </select></label>
     </div>;
