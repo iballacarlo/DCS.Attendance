@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import ExcelJS from 'exceljs';
 import { makeClassReportPdf, makeClassReportWorkbook, reportValues, roomMonthlyFilename } from '../../resources/js/lib/classReportExport.js';
+import { makeMonthlyRoomPdf } from '../../resources/js/lib/monthlyRoomPdf.js';
 
 export function reportFixture(count = 80, long = false) {
     const summary = { expected: count, ended: count, complete: count, incomplete: 0, missed: 0, excluded: 0, completion_rate: count ? 100 : null, on_time: 0, late: count, undertime: count, total_late_minutes: count * 5, total_undertime_minutes: count * 10 };
@@ -97,4 +99,29 @@ test('empty and long reports export without inventing session rows', async () =>
         assert.ok(pdf.getNumberOfPages() >= 2);
         assert.equal(workbook.getWorksheet('Sessions').rowCount, report.rows.length + 1);
     }
+});
+
+test('monthly room PDF repeats the CvSU letterhead and report columns across all pages', async () => {
+    const logo = await readFile(new URL('../../public/images/cvsu-routing-report-logo.jpg', import.meta.url));
+    const report = reportFixture(80);
+    report.filters = { room: 'A-304', start_date: '2026-10-01', end_date: '2026-10-31', semester: 'First Semester · 2026-2027' };
+    report.rows.forEach((row, index) => { row.subject = `SUB${String(index).padStart(3, '0')}`; });
+    const pdf = await makeMonthlyRoomPdf(report, logo);
+    const text = pdf.output();
+    const pages = pdf.getNumberOfPages();
+    assert.ok(pages > 1);
+    assert.ok(Math.abs(pdf.internal.pageSize.getWidth() - 210) < 0.1);
+    for (const label of ['Republic of the Philippines', 'CAVITE STATE UNIVERSITY', 'Imus City Campus', 'Department of Computer Studies',
+        'Room: A-304', '10/01/2026', '10/31/2026', 'First Semester - 2026-2027', 'Faculty Name', 'Remarks']) {
+        assert.equal(text.split(label).length - 1, pages, label);
+    }
+    assert.equal(new Set(text.match(/SUB\d{3}/g)).size, report.rows.length);
+    assert.match(text, /08:05 AM/);
+    assert.match(text, /09:50 AM/);
+    assert.match(text, /Late.*5 min/);
+    assert.doesNotMatch(text, /Routing Slip|Correct OUT|Resolve conflict/i);
+
+    const empty = await makeMonthlyRoomPdf({ ...report, rows: [] }, logo);
+    assert.equal(empty.getNumberOfPages(), 1);
+    assert.match(empty.output(), /No class sessions for this room and month/);
 });

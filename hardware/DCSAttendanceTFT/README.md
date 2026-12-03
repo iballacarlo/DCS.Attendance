@@ -136,6 +136,9 @@ limits; never connect a 5V signal to the ESP32 GPIO.
 
 Use **esp32 by Espressif Systems 3.3.12** with LovyanGFX 1.3.0. ESP32 core
 4.0.0 fails to build the LovyanGFX 1.3.0 composite-video driver.
+Keep `build_opt.h` alongside this sketch. It defines the classic ESP32
+VSPI host for LovyanGFX so TFT initialization leaves the RC522 SPI pins
+assigned to the Arduino SPI bus when building with ESP32 core 4.0.0.
 
 Install these through **Tools > Manage Libraries**:
 

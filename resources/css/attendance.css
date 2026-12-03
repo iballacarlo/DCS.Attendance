@@ -37,7 +37,10 @@
 .attendance-disclosure > summary { cursor: pointer; font-weight: 700; }
 .attendance-disclosure > summary span { margin-inline-start: 8px; color: var(--ui-muted); font-size: 12px; font-weight: 500; }
 .attendance-disclosure-content { margin-top: 16px; min-width: 0; }
-.attendance-records-links { margin-bottom: 12px; }
+.monthly-room-metadata { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; }
+.monthly-room-metadata div { display: flex; flex-wrap: wrap; gap: 6px; }
+.monthly-room-metadata dt { font-weight: 700; }
+.monthly-room-metadata dd { margin: 0; }
 .absent-session-details summary { color: var(--ui-green); cursor: pointer; font-weight: 650; }
 .absent-session-details ul { display: grid; gap: 5px; margin: 8px 0 0; padding-left: 18px; color: var(--ui-muted); font-size: 12px; line-height: 1.5; }
 

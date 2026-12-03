@@ -117,6 +117,7 @@ const char* RFID_CACHE_BACKUP = "/rfid-cache.bak";
 const size_t MAX_RFID_CACHE_BYTES = 16000;
 
 MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
+bool rfidSpiReady = false;
 AttendanceDisplay lcd;
 HardwareSerial fingerSerial(2);
 Adafruit_Fingerprint finger(&fingerSerial);
@@ -1209,13 +1210,15 @@ void addHardwareHeaders(HTTPClient& http) {
 }
 
 bool recoverRfidReader(bool force = false) {
+  if (!rfidSpiReady) return false;
   if (!force && millis() - lastRfidReaderRecovery < 1500) return false;
   lastRfidReaderRecovery = millis();
   digitalWrite(TFT_CS_PIN, HIGH);
+  pinMode(RFID_RST_PIN, OUTPUT);
   digitalWrite(RFID_RST_PIN, LOW);
   delay(3);
   digitalWrite(RFID_RST_PIN, HIGH);
-  delay(25);
+  delay(50);
   rfid.PCD_Init();
   rfid.PCD_SetAntennaGain(MFRC522::RxGain_max);
   byte version = rfid.PCD_ReadRegister(rfid.VersionReg);
@@ -1226,6 +1229,7 @@ bool recoverRfidReader(bool force = false) {
 }
 
 bool rfidReaderResponding() {
+  if (!rfidSpiReady) return false;
   if (millis() - lastRfidReaderProbe < 5000) return true;
   lastRfidReaderProbe = millis();
   digitalWrite(TFT_CS_PIN, HIGH);
@@ -1241,6 +1245,18 @@ void noteServerConnectionFailure() {
   if (serverTransportFailures < 3) serverTransportFailures++;
   if (serverTransportFailures >= 3) serverReconnectRequested = true;
 }
+
+class YieldingSecureClient : public WiFiClientSecure {
+ public:
+  using WiFiClientSecure::read;
+
+  int read() override {
+    // Stream::timedRead() polls read() while waiting for HTTP chunk headers.
+    const int value = WiFiClientSecure::read();
+    if (value < 0) vTaskDelay(1);
+    return value;
+  }
+};
 
 int requestHardwareServer(String path, String payload, String& response, bool background,
                           bool monitorEnrollment = false) {
@@ -1278,7 +1294,7 @@ int requestHardwareServer(String path, String payload, String& response, bool ba
       break;
     }
     // Both clients are destroyed at the end of each attempt, before retrying.
-    WiFiClientSecure secureClient;
+    YieldingSecureClient secureClient;
     secureClient.setCACert(HARDWARE_ROOT_CA);
     // Hosted enrollment polling runs as a background task, but its first
     // Railway TLS handshake can still need several seconds.  Do not apply
@@ -1675,6 +1691,13 @@ void unlinkFingerprint(String id, String currentIdentifier) {
 }
 
 void enrollRfid(String id, String currentIdentifier) {
+  if (!rfidSpiReady) {
+    sendEnrollmentResult(id, "failed", "", "RC522 SPI bus did not start.");
+    errorSignal();
+    showMessage("RFID unavailable", "SPI setup failed");
+    registrationFeedbackDelay(2500);
+    return;
+  }
   showMessage("Tap RFID card", "Waiting...");
   unsigned long started = millis();
   while (millis() - started < 60000) {
@@ -2291,7 +2314,6 @@ void setup() {
   pinMode(TFT_CS_PIN, OUTPUT);
   digitalWrite(RFID_SS_PIN, HIGH);
   digitalWrite(TFT_CS_PIN, HIGH);
-  SPI.begin(18, 19, 23);
   lcd.init();
   // Landscape, with the TFT's header pins on the left-hand side.
   lcd.setRotation(1);
@@ -2304,15 +2326,21 @@ void setup() {
   drawDisplayHeading("STARTING UP");
   printLine(0, "Starting device", 2, true);
   printLine(1, "Initializing sensors...", 2, true);
-  rfid.PCD_Init();
-  initializeRtc();
-  rfid.PCD_SetAntennaGain(MFRC522::RxGain_max);
-  byte rfidVersion = rfid.PCD_ReadRegister(rfid.VersionReg);
-  Serial.print("RC522 version: 0x");
-  Serial.println(rfidVersion, HEX);
-  if (rfidVersion == 0x00 || rfidVersion == 0xFF) {
-    Serial.println("RC522 NOT detected. Check 3.3V and SPI wiring.");
+  // Initialize the RC522 bus after the display's SPI setup has completed.
+  rfidSpiReady = SPI.begin(18, 19, 23, RFID_SS_PIN);
+  if (rfidSpiReady) {
+    rfid.PCD_Init();
+    rfid.PCD_SetAntennaGain(MFRC522::RxGain_max);
+    byte rfidVersion = rfid.PCD_ReadRegister(rfid.VersionReg);
+    Serial.print("RC522 version after TFT setup: 0x");
+    Serial.println(rfidVersion, HEX);
+    if (rfidVersion == 0x00 || rfidVersion == 0xFF) {
+      Serial.println("RC522 NOT detected. Check 3.3V and SPI wiring.");
+    }
+  } else {
+    Serial.println("RC522 SPI.begin failed; RFID is unavailable.");
   }
+  initializeRtc();
   setupFingerprint();
   offlineQueueMutex = xSemaphoreCreateMutex();
   initializeOfflineStorage();

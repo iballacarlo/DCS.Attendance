@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import axios from 'axios';
 import CutoffPicker from './CutoffPicker';
 import RoomAttendanceTimetable from './RoomAttendanceTimetable';
 import SemesterPicker from './SemesterPicker';
 import { sessionIndicators, sessionPage } from '../lib/classAnalytics';
 import { cutoffPeriod } from '../lib/cutoff';
-import { dateToday, formatDate, time12 } from '../lib/format';
+import { formatDate, time12 } from '../lib/format';
 import { filterRoomAttendance, roomAttendanceOptions } from '../lib/roomAttendanceFilters';
 
 const unassignedRoom = 'unassigned';
-const monthLabel = new Intl.DateTimeFormat('en-PH', { month: 'long', timeZone: 'UTC' });
-const months = Array.from({ length: 12 }, (_, index) => monthLabel.format(new Date(Date.UTC(2000, index, 1))));
 const roomFilterLabels = [
     ['date', 'Date', 'All dates'],
     ['faculty', 'Faculty', 'All faculty'],
@@ -25,13 +22,7 @@ export default function RoomAttendanceReport({ rows, weekRows, rooms, filters, m
     const [page, setPage] = useState(1);
     const [perPage, setPerPage] = useState(10);
     const [roomFilters, setRoomFilters] = useState(emptyRoomFilters);
-    const [openControls, setOpenControls] = useState(null);
-    const [period, setPeriod] = useState(() => {
-        const [year, month] = dateToday().split('-').map(Number);
-        return { year, month };
-    });
-    const [downloading, setDownloading] = useState(false);
-    const [downloadError, setDownloadError] = useState('');
+    const [filtersOpen, setFiltersOpen] = useState(false);
     const roomId = filters.room_schedule_room;
     const room = rooms.find((option) => String(option.id) === roomId);
     const roomLabel = roomId === unassignedRoom ? 'Room not assigned' : room?.code;
@@ -70,27 +61,6 @@ export default function RoomAttendanceReport({ rows, weekRows, rooms, filters, m
         });
     };
 
-    const toggleControls = (controls) => setOpenControls((open) => open === controls ? null : controls);
-
-    const downloadMonthly = async (event) => {
-        event.preventDefault();
-        if (!roomLabel || downloading) return;
-        setDownloading(true);
-        setDownloadError('');
-        try {
-            const { data } = await axios.get('/attendance/room-monthly-report', {
-                params: { ...period, room_schedule_room: roomId, term_id: filters.term_id },
-                headers: { Accept: 'application/json' },
-            });
-            const { exportRoomMonthlyReport } = await import('../lib/classReportExport');
-            await exportRoomMonthlyReport(data);
-        } catch {
-            setDownloadError('Could not download the monthly Excel report. Please try again.');
-        } finally {
-            setDownloading(false);
-        }
-    };
-
     return <section className="panel attendance-room-sessions">
         <div className="panel-heading">
             <h2>Class Attendance by Room</h2>
@@ -109,29 +79,13 @@ export default function RoomAttendanceReport({ rows, weekRows, rooms, filters, m
             </label>
             <SemesterPicker compact value={filters.term_id || 'all'} allValue="all" onChange={onTermChange} />
             <div className="attendance-room-toolbar-actions">
-                <button type="button" className="ui-secondary" disabled={!roomLabel} aria-expanded={Boolean(roomLabel && openControls === 'filters')}
-                    aria-controls="room-session-filters" onClick={() => toggleControls('filters')}>Filters{hasFilters ? ` (${filterCount})` : ''}</button>
-                <button type="button" className="ui-secondary" disabled={!roomLabel} aria-expanded={Boolean(roomLabel && openControls === 'report')}
-                    aria-controls="room-monthly-export" onClick={() => toggleControls('report')}>Monthly Report</button>
+                <button type="button" className="ui-secondary" disabled={!roomLabel} aria-expanded={Boolean(roomLabel && filtersOpen)}
+                    aria-controls="room-session-filters" onClick={() => setFiltersOpen((open) => !open)}>Filters{hasFilters ? ` (${filterCount})` : ''}</button>
             </div>
         </div>
-        <form id="room-monthly-export" className="list-filters attendance-room-controls" aria-label="Monthly room export"
-            hidden={!roomLabel || openControls !== 'report'} onSubmit={downloadMonthly}>
-            <label>Report month
-                <select value={period.month} disabled={downloading} onChange={(event) => setPeriod({ ...period, month: Number(event.target.value) })}>
-                    {months.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
-                </select>
-            </label>
-            <label>Report year
-                <input type="number" min="2000" max="2100" required value={period.year} disabled={downloading}
-                    onChange={(event) => setPeriod({ ...period, year: event.target.value })} />
-            </label>
-            <button type="submit" disabled={!roomLabel || downloading}>{downloading ? 'Preparing Excel…' : 'Download Monthly Report'}</button>
-        </form>
-        {downloadError && <p className="field-error" role="alert">{downloadError}</p>}
         {!roomLabel && <p className="attendance-room-empty">Select a room to view its class attendance.</p>}
         <div id="room-session-filters" className="list-filters attendance-room-controls" role="group" aria-label="Filter room sessions"
-            hidden={!roomLabel || openControls !== 'filters'}>
+            hidden={!roomLabel || !filtersOpen}>
             {view === 'table' && <CutoffPicker value={filters.cutoff_start} termId={filters.term_id} onChange={onCutoffChange} />}
             {roomFilterLabels.map(([field, label, allLabel]) => <label key={field}>{label}
                 <select value={activeFilters[field] || ''} disabled={!filterOptions[field].length}

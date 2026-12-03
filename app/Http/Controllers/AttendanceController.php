@@ -139,7 +139,21 @@ class AttendanceController extends Controller
         ];
         $report = $reports->build([...$filters, 'term_id' => $term, 'room_id' => $roomId]);
 
-        return response()->json(['filters' => $filters, 'summary' => $report['summary'], 'rows' => $report['rows']]);
+        $conflicts = $roomId === 'unassigned' ? [] : $this->roomConflicts(
+            AttendanceLog::withoutGlobalScopes()->with('employee')->where('room_id', $roomId)
+                ->where('schedule_type', 'class')->where('is_legacy', false)->whereNull('voided_at')
+                ->whereBetween('attendance_date', [$filters['start_date'], $filters['end_date']])->get()
+        );
+        $logIds = $report['rows']->pluck('log_id')->filter()->unique();
+        $correctedOuts = AttendanceCorrection::whereIn('attendance_log_id', $logIds)
+            ->whereNotNull('corrected_time_out')->distinct()->pluck('attendance_log_id')->flip();
+        $rows = $report['rows']->map(fn ($row) => [
+            ...$row,
+            'can_correct_out' => (bool) ($row['log_id'] && $row['time_in'] && (! $row['time_out'] || ! $correctedOuts->has($row['log_id']))),
+            'room_conflicts' => $conflicts[$row['log_id']] ?? [],
+        ]);
+
+        return response()->json(['filters' => $filters, 'summary' => $report['summary'], 'rows' => $rows]);
     }
 
     private function roomTermSelection(Request $request): string
@@ -164,18 +178,26 @@ class AttendanceController extends Controller
     public function correct(Request $request, AttendanceLog $attendanceLog)
     {
         $data = $request->validate(['time_out' => ['required', 'date_format:H:i'], 'reason' => ['required', 'string', 'min:5', 'max:1000']]);
-        if (! $attendanceLog->time_in || $attendanceLog->time_in >= $data['time_out'].':00') {
-            throw ValidationException::withMessages(['time_out' => 'Corrected OUT must be later than the recorded IN.']);
-        }
-        $next = AttendanceLog::with('employee')->where('room_id', $attendanceLog->room_id)->whereDate('attendance_date', $attendanceLog->attendance_date)
-            ->whereNull('voided_at')
-            ->where('id', '!=', $attendanceLog->id)->whereNotNull('time_in')->where('scheduled_start', '>', $attendanceLog->scheduled_start)->orderBy('scheduled_start')->first();
-        if ($next && $next->time_in < $data['time_out'].':00') {
-            $nextName = $next->employee?->full_name ?: 'the next faculty';
-            $nextTime = Carbon::parse($next->attendance_date.' '.$next->time_in, 'Asia/Manila')->format('h:i A');
-            throw ValidationException::withMessages(['time_out' => "Corrected OUT must be before {$nextName}'s recorded IN at {$nextTime}. If both records are duplicates, use Resolve room conflict instead."]);
-        }
         DB::transaction(function () use ($request, $attendanceLog, $data) {
+            $attendanceLog = AttendanceLog::whereKey($attendanceLog->id)->where('schedule_type', 'class')
+                ->where('is_legacy', false)->whereNull('voided_at')->lockForUpdate()->firstOrFail();
+            $timeOut = $data['time_out'].':00';
+            if (! $attendanceLog->time_in || $attendanceLog->time_in >= $timeOut) {
+                throw ValidationException::withMessages(['time_out' => 'Corrected OUT must be later than the recorded IN.']);
+            }
+            if ($attendanceLog->time_out && Carbon::parse($attendanceLog->time_out)->format('H:i:s') === $timeOut) {
+                return;
+            }
+            if ($attendanceLog->room_id) {
+                $next = AttendanceLog::with('employee')->where('room_id', $attendanceLog->room_id)
+                    ->whereDate('attendance_date', $attendanceLog->attendance_date)->whereNull('voided_at')
+                    ->whereNotNull('time_in')->where('scheduled_start', '>', $attendanceLog->scheduled_start)->orderBy('scheduled_start')->first();
+                if ($next && $next->time_in < $timeOut) {
+                    $nextName = $next->employee?->full_name ?: 'the next faculty';
+                    $nextTime = Carbon::parse($next->attendance_date.' '.$next->time_in, 'Asia/Manila')->format('h:i A');
+                    throw ValidationException::withMessages(['time_out' => "Corrected OUT must be before {$nextName}'s recorded IN at {$nextTime}. If both records are duplicates, use Resolve room conflict instead."]);
+                }
+            }
             AttendanceCorrection::create(['attendance_log_id' => $attendanceLog->id, 'corrected_by' => $request->user()->id,
                 'previous_time_in' => $attendanceLog->time_in, 'previous_time_out' => $attendanceLog->time_out,
                 'corrected_time_in' => $attendanceLog->time_in, 'corrected_time_out' => $data['time_out'], 'reason' => $data['reason']]);

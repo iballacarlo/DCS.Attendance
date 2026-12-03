@@ -41,6 +41,18 @@ test('local testing retains the exact TFT, RTC, RFID, fingerprint and indicator 
     assert.deepEqual(pins(local), pins(online));
 });
 
+test('cloud terminal initializes the RC522 bus after the TFT and skips RFID transfers when the bus fails', () => {
+    const buildOptions = fs.readFileSync(new URL('DCSAttendanceTFT/build_opt.h', hardware), 'utf8');
+    assert.match(buildOptions, /^-DVSPI_HOST=SPI3_HOST$/m);
+    assert.match(online, /config\.spi_host = SPI2_HOST;/);
+    const setup = body(online, 'setup');
+    const begin = 'rfidSpiReady = SPI.begin(18, 19, 23, RFID_SS_PIN);';
+    assert.ok(setup.includes('lcd.init();') && setup.indexOf(begin) > setup.indexOf('lcd.init();'));
+    assert.match(body(online, 'recoverRfidReader'), /pinMode\(RFID_RST_PIN, OUTPUT\);[\s\S]*digitalWrite\(RFID_RST_PIN, LOW\)/);
+    assert.match(body(online, 'rfidReaderResponding'), /if \(!rfidSpiReady\) return false;/);
+    assert.match(body(online, 'enrollRfid'), /if \(!rfidSpiReady\)/);
+});
+
 test('attendance recording, per-class responses, retries and scan behavior remain identical', () => {
     for (const name of ['attendancePayload', 'createAttendanceRecord', 'showAttendanceResponse',
         'sendAttendance', 'syncNextOfflineAttendance', 'processRfidAttendance', 'processFingerprintAttendance',
@@ -58,7 +70,8 @@ test('local HTTP stays LAN-only without weakening the Railway TLS client', () =>
     assert.match(localSettings, /address\[0\] == 10/);
     assert.match(localSettings, /address\[0\] == 172 && address\[1\] >= 16 && address\[1\] <= 31/);
     assert.match(localSettings, /address\[0\] == 192 && address\[1\] == 168/);
-    assert.match(online, /WiFiClientSecure secureClient;/);
+    assert.match(online, /class YieldingSecureClient : public WiFiClientSecure/);
+    assert.match(online, /YieldingSecureClient secureClient;/);
     assert.match(online, /setCACert\(HARDWARE_ROOT_CA\)/);
     assert.match(online, /https:\/\/dcsattendance\.up\.railway\.app/);
     assert.match(local, /String\("LOCAL \/ "\) \+ heading/);

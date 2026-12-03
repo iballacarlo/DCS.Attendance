@@ -117,4 +117,49 @@ class RoomAttendanceTimetableTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'faculty', 'employee_id' => null]));
         $this->get($url.$room->id)->assertInertia(fn (Assert $page) => $page->has('weekly.rows', 0)->missing('roomWeekRows'));
     }
+
+    public function test_monthly_room_actions_audit_corrections_and_refresh_report_rows(): void
+    {
+        $this->travelTo(Carbon::parse('2026-10-22 12:00', 'Asia/Manila'));
+        $room = Room::create(['code' => 'A-304', 'is_active' => true]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin);
+
+        $makeLog = function ($number, $start, $end, $out) use ($room) {
+            $faculty = Employee::create(['employee_no' => $number, 'first_name' => 'Test', 'last_name' => $number, 'rate_amount' => 0, 'status' => 'active']);
+
+            return AttendanceLog::create([
+                'employee_id' => $faculty->id, 'attendance_date' => '2026-10-12', 'schedule_type' => 'class',
+                'class_mode' => 'laboratory', 'subject' => 'DCIT 22A', 'section' => 'BSCS 1A', 'room_id' => $room->id, 'room_code' => $room->code,
+                'scheduled_start' => $start, 'scheduled_end' => $end, 'time_in' => $start, 'time_out' => $out, 'is_legacy' => false,
+            ]);
+        };
+        $first = $makeLog('MONTH-FIRST', '07:00', '10:00', '10:30');
+        $second = $makeLog('MONTH-NEXT', '10:00', '12:00', '12:00');
+        $duplicate = $makeLog('MONTH-DUPLICATE', '10:30', '11:30', null);
+        $url = '/attendance/room-monthly-report?year=2026&month=10&room_schedule_room='.$room->id;
+        $this->getJson($url)->assertOk()->assertJsonPath('rows.0.log_id', $first->id)
+            ->assertJsonPath('rows.0.room_conflicts.0.id', $second->id)
+            ->assertJsonPath('rows.0.can_correct_out', true)
+            ->assertJsonPath('rows.2.can_correct_out', true);
+
+        $this->from('/attendance')->put('/attendance/'.$first->id.'/correction', ['time_out' => '09:55', 'reason' => 'Verified departure time'])
+            ->assertRedirect('/attendance')->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('attendance_corrections', [
+            'attendance_log_id' => $first->id, 'corrected_by' => $admin->id,
+            'previous_time_out' => '10:30', 'corrected_time_out' => '09:55',
+        ]);
+        $this->from('/attendance')->put('/attendance/'.$first->id.'/correction', ['time_out' => '09:55', 'reason' => 'Verified departure time'])
+            ->assertRedirect('/attendance')->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('attendance_corrections', 1);
+        $this->getJson($url)->assertOk()->assertJsonPath('rows.0.time_out', '09:55')
+            ->assertJsonPath('rows.0.can_correct_out', false)
+            ->assertJsonPath('rows.1.can_correct_out', true)
+            ->assertJsonPath('rows.0.early_departure_minutes', 0)->assertJsonCount(0, 'rows.0.room_conflicts')
+            ->assertJsonPath('rows.2.room_conflicts.0.id', $second->id);
+
+        $this->from('/attendance')->put('/attendance/'.$duplicate->id.'/resolve-room-conflict', ['valid_attendance_log_id' => $second->id, 'reason' => 'Verified duplicate attendance'])
+            ->assertRedirect('/attendance')->assertSessionHasNoErrors();
+        $this->getJson($url)->assertOk()->assertJsonCount(2, 'rows')->assertJsonCount(0, 'rows.1.room_conflicts');
+    }
 }
