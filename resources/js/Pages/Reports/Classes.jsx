@@ -52,15 +52,15 @@ export default function Classes({ report, employees, subjects, sections, rooms =
         <section className="panel print-hidden class-report-toolbar">
             <div className="list-filters class-report-filters">
                 <div className="report-period-filters">
-                <SemesterPicker compact value={filters.term_id} onChange={(term_id) => setFilters((old) => ({ ...old, term_id, cutoff_start: constrainCutoff(old.cutoff_start, semesterOptions.find((term) => String(term.id) === String(term_id))).start, subject: '', section: '' }))} />
-                <label>Month<select value={filters.month} onChange={(e) => update('month', e.target.value)}>{months.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}</select></label>
-                <label>Year<input type="number" min="2000" max="2100" value={filters.year} onChange={(e) => update('year', e.target.value)} /></label>
+                    <SemesterPicker compact value={filters.term_id} onChange={(term_id) => setFilters((old) => ({ ...old, term_id, cutoff_start: constrainCutoff(old.cutoff_start, semesterOptions.find((term) => String(term.id) === String(term_id))).start, subject: '', section: '' }))} />
+                    <label className="report-month-filter">Month<select value={filters.month} onChange={(e) => update('month', e.target.value)}>{months.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}</select></label>
+                    <label className="report-year-filter">Year<input type="number" min="2000" max="2100" value={filters.year} onChange={(e) => update('year', e.target.value)} /></label>
+                    <button type="button" className="ui-control ui-action ui-secondary report-action-reset" disabled={busy || !hasFilterChanges} onClick={() => setFilters({ ...initialFilters.current })}>Reset filters</button>
                 </div>
                 <div className="report-class-filters">
                 <FacultyCombobox employees={employees} selectedId={filters.employee_id} allowClear onSelect={(id) => update('employee_id', id)} />
                 {[['subject', 'Subject', subjects], ['section', 'Section', sections], ['class_mode', 'Class mode', ['lecture', 'laboratory']]].map(([field, label, options]) => <label key={field}>{label}<select value={filters[field]} disabled={field !== 'class_mode' && (String(report.filters.term_id || '') !== filters.term_id || String(report.filters.employee_id || '') !== filters.employee_id || String(report.filters.month || '') !== filters.month || String(report.filters.year || '') !== filters.year || (field === 'section' && String(report.filters.subject || '') !== filters.subject))} onChange={(e) => update(field, e.target.value)}><option value="">All</option>{options.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>)}
                 <label>Room<select value={filters.room_id} onChange={(e) => update('room_id', e.target.value)}><option value="">All rooms</option>{rooms.map((room) => <option key={room.id} value={room.id}>{room.code}</option>)}</select></label>
-                <button type="button" className="ui-control ui-action ui-secondary report-action-reset" disabled={busy || !hasFilterChanges} onClick={() => setFilters({ ...initialFilters.current })}>Reset filters</button>
                 </div>
             </div>
             <div className="report-update-bar">

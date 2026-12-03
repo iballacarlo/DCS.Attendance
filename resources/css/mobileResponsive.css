@@ -30,10 +30,6 @@
     #workspace .list-filters,
     #workspace .leave-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 
-    #workspace .class-report-filters .report-period-filters,
-    #workspace .class-report-filters .report-class-filters { grid-template-columns: minmax(0, 1fr); }
-    #workspace .class-report-filters .report-class-filters > .faculty-combobox { grid-column: auto; }
-    #workspace .class-report-filters .report-action-reset { justify-self: stretch; width: 100%; }
     #workspace .report-graph-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #workspace .report-summary-cards { gap: 10px; }
 }

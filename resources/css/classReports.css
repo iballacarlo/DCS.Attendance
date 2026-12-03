@@ -15,14 +15,13 @@
 
 #workspace .class-report-page .class-report-filters {
     display: grid;
-    grid-template-columns: minmax(0, 2.6fr) minmax(0, 1.4fr) minmax(0, 1.1fr) minmax(0, .85fr) minmax(0, .95fr) auto;
-    align-items: end;
-    gap: 12px 16px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
     margin: 0;
     padding: 16px;
 }
 
-#workspace .class-report-page .class-report-filters > :is(label, .faculty-combobox) {
+#workspace .class-report-filters :is(.report-period-filters, .report-class-filters) > :is(label, .faculty-combobox) {
     display: grid;
     gap: 6px;
     width: auto;
@@ -37,22 +36,33 @@
     min-width: 0;
 }
 
-#workspace .class-report-filters > .ui-action {
+#workspace .class-report-filters .report-period-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px 12px;
+}
+
+#workspace .class-report-filters .report-period-filters > .semester-picker-fields {
+    flex: 0 1 320px;
+}
+
+#workspace .class-report-filters .report-period-filters > .report-month-filter { flex: 0 1 140px; }
+#workspace .class-report-filters .report-period-filters > .report-year-filter { flex: 0 1 96px; }
+
+#workspace .class-report-filters .report-period-filters > .report-action-reset {
+    width: auto;
+    margin-inline-start: auto;
     white-space: nowrap;
     padding-inline: 14px;
 }
 
-#workspace .class-report-page .class-report-filters .cutoff-picker-fields {
+#workspace .class-report-filters .report-class-filters {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) minmax(0, 1.25fr);
-    gap: 12px;
-}
-
-#workspace .class-report-page .class-report-filters .cutoff-picker-fields > label {
-    width: auto;
+    grid-template-columns: minmax(156px, 1.55fr) minmax(108px, 1.1fr) minmax(96px, .85fr) minmax(110px, .85fr) minmax(104px, .75fr);
+    gap: 10px 12px;
+    align-items: end;
     min-width: 0;
-    max-width: 100%;
-    margin: 0;
 }
 
 #workspace .class-report-toolbar .report-update-bar {
@@ -64,26 +74,31 @@
     margin-left: auto;
 }
 
-@media (max-width: 1199px) {
-    #workspace .class-report-page .class-report-filters {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    #workspace .class-report-filters > .cutoff-picker { grid-column: 1 / -1; }
+@media (max-width: 1050px) {
+    #workspace .class-report-filters .report-class-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #workspace .class-report-filters .report-class-filters > .faculty-combobox { grid-column: span 2; }
 }
 
 @media (max-width: 740px) {
     #workspace .class-report-page { gap: 20px; }
-    #workspace .class-report-page .class-report-filters {
+    #workspace .class-report-page .class-report-filters { padding: 12px; }
+    #workspace .class-report-filters .report-period-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) auto; }
+    #workspace .class-report-filters .report-period-filters > .semester-picker-fields {
+        grid-column: 1 / -1;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        padding: 12px;
     }
-    #workspace .class-report-filters > .faculty-combobox { grid-column: 1 / -1; }
-    #workspace .class-report-filters > .ui-action { justify-self: start; width: auto; }
+    #workspace .class-report-filters .report-class-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #workspace .class-report-filters .report-class-filters > .faculty-combobox { grid-column: 1 / -1; }
     #workspace .class-report-toolbar .report-update-bar > .ui-heading-actions {
         width: 100%;
         margin-left: 0;
     }
     #workspace .class-report-toolbar .ui-heading-actions > button { flex: 1 1 auto; }
+}
+
+@media (max-width: 400px) {
+    #workspace .class-report-filters .report-period-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #workspace .class-report-filters .report-period-filters > .report-action-reset { grid-column: 1 / -1; }
 }
 
 /* Reports have their own layout; the Dashboard keeps its existing analytics. */
@@ -301,23 +316,3 @@ html[data-theme='dark'] #workspace .report-donut-layout { --report-donut-neutral
 #workspace .report-line-legend button[aria-pressed='true'] { border-color: var(--report-status-color); }
 #workspace .report-line-legend button:focus-visible { outline: 2px solid var(--ui-blue); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { #workspace .report-line-legend button { transition: none; } }
-
-/* Keep period and class controls aligned, with all filters directly visible. */
-#workspace .class-report-page .class-report-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-#workspace .class-report-filters .report-period-filters { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); gap: 14px; align-items: end; min-width: 0; }
-#workspace .class-report-filters .report-class-filters { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(120px, 1fr) minmax(110px, .8fr) minmax(110px, .8fr) auto; gap: 14px; align-items: end; min-width: 0; }
-#workspace .class-report-filters :is(.report-period-filters, .report-class-filters) > :is(label, .faculty-combobox) { display: grid; gap: 6px; width: auto; min-width: 0; margin: 0; }
-#workspace .class-report-filters .cutoff-picker-fields { align-items: end; }
-#workspace .class-report-filters .report-action-reset { white-space: nowrap; padding-inline: 14px; }
-@media (min-width: 1900px) {
-    #workspace .class-report-page .class-report-filters { grid-template-columns: minmax(280px, 1.5fr) minmax(320px, 2.3fr) minmax(180px, 1.4fr) minmax(130px, 1fr) minmax(110px, .8fr) minmax(110px, .8fr) auto; gap: 12px; }
-    #workspace .class-report-filters :is(.report-period-filters, .report-class-filters) { display: contents; }
-}
-@media (max-width: 1000px) {
-    #workspace .class-report-filters .report-class-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #workspace .class-report-filters .report-class-filters > .faculty-combobox { grid-column: 1 / -1; }
-    #workspace .class-report-filters .report-action-reset { width: auto; justify-self: start; }
-}
-@media (max-width: 740px) {
-    #workspace .class-report-filters .report-period-filters { grid-template-columns: minmax(0, 1fr); }
-}
